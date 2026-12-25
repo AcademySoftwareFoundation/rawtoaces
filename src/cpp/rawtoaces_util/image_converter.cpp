@@ -1662,10 +1662,23 @@ bool fetch_missing_metadata(
     std::set<std::string> required_keys_to_check;
     std::set<std::string> optional_keys_to_check;
 
+    // The camera name is only needed to look up spectral or lens data. The auto
+    // matrix method does not require it, as it falls back to the metadata method
+    // for unknown cameras.
+    bool is_camera_required =
+        settings.WB_method == ImageConverter::Settings::WBMethod::Illuminant ||
+        settings.matrix_method ==
+            ImageConverter::Settings::MatrixMethod::Spectral ||
+        ( settings.require_lens_correction &&
+          settings.lens_correction_types !=
+              ImageConverter::Settings::LensCorrectionType::None );
+    std::set<std::string> &camera_keys_to_check =
+        is_camera_required ? required_keys_to_check : optional_keys_to_check;
+
     if ( settings.custom_camera_make.empty() )
-        required_keys_to_check.insert( "cameraMake" );
+        camera_keys_to_check.insert( "cameraMake" );
     if ( settings.custom_camera_model.empty() )
-        required_keys_to_check.insert( "cameraModel" );
+        camera_keys_to_check.insert( "cameraModel" );
 
 #if ( RTA_ENABLE_LENSFUN )
     if ( settings.lens_correction_types !=
@@ -1985,12 +1998,19 @@ bool ImageConverter::configure(
     }
 
     fix_metadata( image_spec );
+    std::string fetch_error_message;
     result = fetch_missing_metadata(
-        input_filename, settings, image_spec, last_error_message );
+        input_filename, settings, image_spec, fetch_error_message );
     if ( !result )
     {
-        status = Status::ConfigurationError;
+        status             = Status::ConfigurationError;
+        last_error_message = fetch_error_message;
         return false;
+    }
+    if ( !fetch_error_message.empty() )
+    {
+        std::cerr << "Warning: Failed to fetch the metadata missing in the "
+                  << "file. " << fetch_error_message << std::endl;
     }
 
     // Delegate to the ImageSpec overload, which is responsible for

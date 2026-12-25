@@ -2831,6 +2831,58 @@ void test_main_no_files_processed()
     ASSERT_NOT_CONTAINS( output, "Processing file" );
 }
 
+/// Tests that a file without the camera name can be configured when exiftool is
+/// not available, unless the camera name is needed.
+void test_configure_without_camera_name_and_exiftool()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    // Make a copy of the test image with the camera name removed, by replacing
+    // the UniqueCameraModel tag (0xC614, of type 2) with an unknown one.
+    std::ifstream     input( dng_test_file, std::ios::binary );
+    std::stringstream stream;
+    stream << input.rdbuf();
+    std::string       data = stream.str();
+    const std::string tag( "\xC6\x14\x00\x02", 4 );
+    const size_t      pos = data.find( tag );
+    OIIO_CHECK_ASSERT( pos != std::string::npos );
+    if ( pos == std::string::npos )
+        return;
+    data.replace( pos, 2, "\xFF\xFF" );
+
+    TestDirectory     test_dir;
+    const std::string path =
+        ( std::filesystem::path( test_dir.path() ) / "no_name.dng" ).string();
+    std::ofstream( path, std::ios::binary ) << data;
+
+    set_exiftool_path( false, false );
+
+    ImageConverter converter;
+    converter.settings.matrix_method =
+        ImageConverter::Settings::MatrixMethod::Metadata;
+
+    bool        result = false;
+    std::string output = capture_stderr( [&]() {
+        OIIO::ParamValueList options;
+        result = converter.configure( path, options );
+    } );
+    OIIO_CHECK_ASSERT( result );
+    OIIO_CHECK_ASSERT( converter.status == ImageConverter::Status::Success );
+    OIIO_CHECK_EQUAL( converter.last_error_message, "" );
+    ASSERT_CONTAINS( output, "Warning: Failed to fetch the metadata" );
+    ASSERT_CONTAINS( output, "Exiftool not found" );
+
+    converter.settings.matrix_method =
+        ImageConverter::Settings::MatrixMethod::Spectral;
+    OIIO::ParamValueList options;
+    OIIO_CHECK_ASSERT( !converter.configure( path, options ) );
+    OIIO_CHECK_ASSERT(
+        converter.status == ImageConverter::Status::ConfigurationError );
+    ASSERT_CONTAINS( converter.last_error_message, "Exiftool not found" );
+
+    set_exiftool_path( true, true );
+}
+
 void test_fetch_missing_metadata()
 {
     std::cout << std::endl << "test_fetch_missing_metadata()" << std::endl;
@@ -2874,11 +2926,57 @@ void test_fetch_missing_metadata()
         dng_test_file, converter.settings, spec, error_message );
     OIIO_CHECK_ASSERT( result );
 
-    spec.extra_attribs.remove( "cameraMake" );
-    spec.extra_attribs.remove( "cameraModel" );
-    result = fetch_missing_metadata(
-        "wrong_filename", converter.settings, spec, error_message );
-    OIIO_CHECK_ASSERT( !result );
+    // The camera name is only required by the methods which use spectral data.
+    using Settings = ImageConverter::Settings;
+    const std::vector<
+        std::tuple<Settings::WBMethod, Settings::MatrixMethod, bool>>
+        methods = { { Settings::WBMethod::Metadata,
+                      Settings::MatrixMethod::Auto,
+                      true },
+                    { Settings::WBMethod::Metadata,
+                      Settings::MatrixMethod::Metadata,
+                      true },
+                    { Settings::WBMethod::Metadata,
+                      Settings::MatrixMethod::Adobe,
+                      true },
+                    { Settings::WBMethod::Custom,
+                      Settings::MatrixMethod::Custom,
+                      true },
+                    { Settings::WBMethod::Metadata,
+                      Settings::MatrixMethod::Spectral,
+                      false },
+                    { Settings::WBMethod::Illuminant,
+                      Settings::MatrixMethod::Metadata,
+                      false } };
+    for ( const auto &[WB_method, matrix_method, expected_result]: methods )
+    {
+        converter.settings.WB_method     = WB_method;
+        converter.settings.matrix_method = matrix_method;
+        spec.extra_attribs.remove( "cameraMake" );
+        spec.extra_attribs.remove( "cameraModel" );
+        error_message.clear();
+        result = fetch_missing_metadata(
+            "wrong_filename", converter.settings, spec, error_message );
+        OIIO_CHECK_EQUAL( result, expected_result );
+        // The reason must be available in both cases.
+        OIIO_CHECK_ASSERT( !error_message.empty() );
+    }
+
+    // A mandatory lens correction needs the camera name as well.
+    converter.settings.WB_method     = Settings::WBMethod::Metadata;
+    converter.settings.matrix_method = Settings::MatrixMethod::Metadata;
+    for ( bool is_required: { false, true } )
+    {
+        converter.settings.require_lens_correction = is_required;
+        spec.extra_attribs.remove( "cameraMake" );
+        spec.extra_attribs.remove( "cameraModel" );
+        result = fetch_missing_metadata(
+            "wrong_filename", converter.settings, spec, error_message );
+        OIIO_CHECK_EQUAL( result, !is_required );
+    }
+    converter.settings.require_lens_correction = false;
+    converter.settings.WB_method               = Settings::WBMethod::Metadata;
+    converter.settings.matrix_method           = Settings::MatrixMethod::Auto;
 
 #if ( RTA_ENABLE_LENSFUN )
     spec["cameraMake"]  = "some camera make";
@@ -3818,6 +3916,7 @@ int main( int, char ** )
         test_fix_metadata_source_missing();
 
         test_fetch_missing_metadata();
+        test_configure_without_camera_name_and_exiftool();
 
         test_combine_make_model();
         test_empty_aliases();

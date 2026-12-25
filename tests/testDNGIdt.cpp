@@ -35,6 +35,20 @@ void testIDT_LightSourceToColorTemp()
     OIIO_CHECK_EQUAL_THRESH( ct, 2856.0, 1e-5 );
 }
 
+void testIDT_LightSourceToColorTemp_AllStandardTags()
+{
+    const std::vector<std::pair<unsigned short, double>> expected = {
+        { 1, 5500 },  { 2, 3500 },  { 3, 3400 },  { 4, 5500 },  { 9, 5500 },
+        { 10, 5550 }, { 11, 7500 }, { 12, 6400 }, { 13, 5050 }, { 14, 4150 },
+        { 15, 3525 }, { 16, 2925 }, { 17, 2856 }, { 18, 4874 }, { 19, 6774 },
+        { 20, 5500 }, { 21, 6500 }, { 22, 7500 }, { 23, 5000 }, { 24, 3200 }
+    };
+
+    for ( const auto &[tag, temperature]: expected )
+        OIIO_CHECK_EQUAL(
+            rta::core::light_source_to_color_temp( tag ), temperature );
+}
+
 void testIDT_LightSourceToColorTemp_Extended()
 {
     /// Test extended value (tag >= 32768): tag 32768 should return 0.0
@@ -677,6 +691,7 @@ int main( int, char ** )
     testIDT_CcttoMired();
     testIDT_RobertsonLength();
     testIDT_LightSourceToColorTemp();
+    testIDT_LightSourceToColorTemp_AllStandardTags();
     testIDT_LightSourceToColorTemp_Extended();
     testIDT_LightSourceToColorTemp_Default();
     testIDT_XYZToMired();

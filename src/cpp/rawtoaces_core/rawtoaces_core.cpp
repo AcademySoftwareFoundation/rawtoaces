@@ -901,8 +901,10 @@ double robertson_length(
 
 /// Convert EXIF light source tag to correlated color temperature.
 /// This function maps EXIF light source tags to their corresponding color temperatures
-/// in Kelvin. It handles both standard EXIF values (0-22) and extended values (≥32768).
+/// in Kelvin. It handles both standard EXIF values (0-24) and extended values (≥32768).
 /// Extended values are converted by subtracting 32768 from the tag value.
+/// Fluorescent lights are defined as a range of temperatures, the middle of the
+/// range is used, same as in the DNG SDK.
 ///
 /// @param tag EXIF light source tag value
 /// @return Correlated color temperature in Kelvin
@@ -914,9 +916,11 @@ double light_source_to_color_temp( const unsigned short tag )
         return ( static_cast<double>( tag ) ) - 32768.0;
 
     uint16_t exif_light_source_temperature_map[][2] = {
-        { 0, 5500 },  { 1, 5500 },  { 2, 3500 },  { 3, 3400 },
-        { 10, 5550 }, { 17, 2856 }, { 18, 4874 }, { 19, 6774 },
-        { 20, 5500 }, { 21, 6500 }, { 22, 7500 }
+        { 0, 5500 },  { 1, 5500 },  { 2, 3500 },  { 3, 3400 },  { 4, 5500 },
+        { 9, 5500 },  { 10, 5550 }, { 11, 7500 }, { 12, 6400 }, { 13, 5050 },
+        { 14, 4150 }, { 15, 3525 }, { 16, 2925 }, { 17, 2856 }, { 18, 4874 },
+        { 19, 6774 }, { 20, 5500 }, { 21, 6500 }, { 22, 7500 }, { 23, 5000 },
+        { 24, 3200 }
     };
 
     for ( int i = 0; i < countSize( exif_light_source_temperature_map ); i++ )

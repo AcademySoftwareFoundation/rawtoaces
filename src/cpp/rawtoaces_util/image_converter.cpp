@@ -595,6 +595,17 @@ bool prepare_transform_DNG(
         metadata.neutral_RGB.resize( 0 );
     }
 
+    // The neutral is used to undo the white balancing applied by LibRaw, which
+    // scales the multipliers so that the smallest one is 1. Do the same here,
+    // so that only the ratio of the multipliers affects the result.
+    if ( !metadata.neutral_RGB.empty() )
+    {
+        const double max_value = *std::max_element(
+            metadata.neutral_RGB.begin(), metadata.neutral_RGB.end() );
+        for ( auto &value: metadata.neutral_RGB )
+            value /= max_value;
+    }
+
     // Step 3: Extract calibration data for two illuminants
     for ( size_t k = 0; k < 2; k++ )
     {

@@ -3209,6 +3209,45 @@ void test_custom_wb_being_set()
     OIIO_CHECK_EQUAL_THRESH( wb_multipliers[3], 1.2f, 1e-5 );
 }
 
+/// LibRaw only uses the ratio of the multipliers, so scaling all of them must
+/// not change the DNG matrix, and with it the exposure.
+void test_DNG_metadata_matrix_ignores_wb_scale()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    // The smallest multiplier is green in the first set, and red in the second.
+    const float multipliers[2][4] = { { 2.0f, 1.0f, 1.5f, 1.0f },
+                                      { 0.8f, 1.0f, 2.5f, 1.0f } };
+
+    for ( const auto &set: multipliers )
+    {
+        std::vector<std::vector<double>> expected;
+        for ( float scale: { 1.0f, 2.0f, 0.5f } )
+        {
+            ImageConverter converter;
+            converter.settings.WB_method =
+                ImageConverter::Settings::WBMethod::Custom;
+            converter.settings.matrix_method =
+                ImageConverter::Settings::MatrixMethod::Metadata;
+            converter.settings.disable_exiftool = true;
+            for ( size_t i = 0; i < 4; i++ )
+                converter.settings.custom_WB[i] = set[i] * scale;
+
+            OIIO::ParamValueList options;
+            OIIO_CHECK_ASSERT( converter.configure( dng_test_file, options ) );
+
+            const auto &matrix = converter.get_transform_matrix();
+            OIIO_CHECK_EQUAL( matrix.size(), 3 );
+            if ( expected.empty() )
+                expected = matrix;
+            for ( size_t i = 0; i < 3; i++ )
+                for ( size_t j = 0; j < 3; j++ )
+                    OIIO_CHECK_EQUAL_THRESH(
+                        matrix[i][j], expected[i][j], 1e-5 );
+        }
+    }
+}
+
 void test_save_image_compression_warning()
 {
     std::cout << std::endl << __FUNCTION__ << std::endl;
@@ -3758,6 +3797,7 @@ int main( int, char ** )
         test_DNG_metadata_matrix_with_all_wb_methods();
         test_metadata_wb_being_set();
         test_custom_wb_being_set();
+        test_DNG_metadata_matrix_ignores_wb_scale();
 
         // Tests for lens correction types
         test_lens_correction_type();

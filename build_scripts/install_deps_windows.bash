@@ -40,7 +40,8 @@ curl --silent --location --output ./exiftool_version.txt https://sourceforge.net
 exiftool_version=`cat ./exiftool_version.txt`
 
 curl --silent --location --output ./exiftool.zip https://sourceforge.net/projects/exiftool/files/exiftool-${exiftool_version}_64.zip
-unzip ./exiftool.zip
+# Unpack with Python, because "unzip" is not available on all Windows runners.
+"$VCPKG_PYTHON" -m zipfile -e ./exiftool.zip .
 
 mv ./exiftool-${exiftool_version}_64 ./exiftool
 mv ./exiftool/exiftool\(-k\).exe ./exiftool/exiftool.exe

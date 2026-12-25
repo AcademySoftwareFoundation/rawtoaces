@@ -2564,8 +2564,11 @@ bool ImageConverter::load_image(
         mults[2] = (float)_wb_multipliers[2];
         mults[3] = (float)_wb_multipliers[3];
 
+        // The OpenEXR writer skips 4-component vectors, so use an array.
         buffer.specmod().attribute(
-            attributes::AppliedWhiteBalance, OIIO::TypeVector4, mults );
+            attributes::AppliedWhiteBalance,
+            OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 4 ),
+            mults );
     }
 
     std::string found_illuminant =

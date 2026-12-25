@@ -3540,6 +3540,70 @@ void test_load_image_types()
     }
 }
 
+/// The white balance multipliers must be present in the output file, both for
+/// the methods which provide 3 values, and the ones which provide 4.
+void test_applied_white_balance_is_saved()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    if ( OIIO::openimageio_version() < 30000 )
+        return;
+
+    TestDirectory test_dir;
+    TestFixture   fixture;
+    auto         &database_dir =
+        fixture.with_camera( "Blackmagic", "Cinema Camera" ).build();
+
+    for ( const std::string wb_method: { "custom", "illuminant" } )
+    {
+        ImageConverter converter;
+        converter.settings = SettingsBuilder()
+                                 .database( database_dir.get_database_path() )
+                                 .wb_method( wb_method )
+                                 .illuminant( "D55" )
+                                 .mat_method( "custom" )
+                                 .build();
+        converter.settings.custom_WB[0]               = 2.0f;
+        converter.settings.custom_WB[2]               = 1.5f;
+        converter.settings.custom_camera_make         = "Blackmagic";
+        converter.settings.custom_camera_model        = "Cinema Camera";
+        converter.settings.disable_exiftool           = true;
+        converter.settings.keep_diagnostic_attributes = true;
+
+        std::string path = ( std::filesystem::path( test_dir.path() ) /
+                             ( wb_method + ".exr" ) )
+                               .string();
+
+        OIIO::ParamValueList options;
+        OIIO::ImageBuf       buffer;
+        OIIO_CHECK_ASSERT( converter.configure( dng_test_file, options ) );
+        OIIO_CHECK_ASSERT(
+            converter.load_image( dng_test_file, options, buffer ) );
+        OIIO_CHECK_ASSERT( converter.save_image( path, buffer ) );
+
+        const auto &expected = converter.get_WB_multipliers();
+        OIIO_CHECK_EQUAL( expected.size(), wb_method == "custom" ? 4 : 3 );
+
+        auto input = OIIO::ImageInput::open( path );
+        OIIO_CHECK_ASSERT( input );
+        const auto attribute =
+            input->spec().find_attribute( "rta:AppliedWhiteBalance" );
+        OIIO_CHECK_ASSERT( attribute != nullptr );
+        if ( attribute != nullptr )
+        {
+            OIIO_CHECK_EQUAL(
+                attribute->type().basetype, OIIO::TypeDesc::FLOAT );
+            OIIO_CHECK_EQUAL( attribute->type().basevalues(), expected.size() );
+            const float *values =
+                static_cast<const float *>( attribute->data() );
+            for ( size_t i = 0; i < expected.size(); i++ )
+                OIIO_CHECK_EQUAL_THRESH(
+                    values[i], static_cast<float>( expected[i] ), 1e-5f );
+        }
+        input->close();
+    }
+}
+
 void test_timing_wrapper()
 {
     rta::util::ImageConverter converter;
@@ -4026,6 +4090,7 @@ int main( int, char ** )
         test_save_image_type_warning();
 
         test_load_image_types();
+        test_applied_white_balance_is_saved();
 
         test_timing_wrapper();
         test_apply_matrix_twice();

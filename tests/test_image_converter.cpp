@@ -139,7 +139,10 @@ std::string to_os_path( std::string linux_path )
 }
 #endif
 
-void assert_success_conversion( const std::string &output )
+/// @param is_WB_solved Whether the white balance coefficients are expected to
+/// be calculated from the spectral data, or taken from elsewhere.
+void assert_success_conversion(
+    const std::string &output, bool is_WB_solved = true )
 {
     // Assert that the command succeeded (no error messages)
     ASSERT_NOT_CONTAINS( output, "Failed to find" );
@@ -153,8 +156,11 @@ void assert_success_conversion( const std::string &output )
     ASSERT_CONTAINS( output, "Loading image" );
     ASSERT_CONTAINS( output, "Saving image" );
 
-    // Assert that white balance coefficients were calculated
-    ASSERT_CONTAINS( output, "White balance coefficients" );
+    // Assert that white balance coefficients were calculated only if needed
+    if ( is_WB_solved )
+        ASSERT_CONTAINS( output, "White balance coefficients" );
+    else
+        ASSERT_NOT_CONTAINS( output, "White balance coefficients" );
 
     // Assert that IDT matrix was calculated
     ASSERT_CONTAINS( output, "Input Device Transform (IDT) matrix" );
@@ -2309,7 +2315,47 @@ void test_illuminant_ignored_with_metadata_wb()
         output,
         "Warning: the \"--illuminant\" parameter provided but the white balancing mode different from \"illuminant\" requested. The custom illuminant will be ignored." );
 
-    assert_success_conversion( output );
+    // The illuminant must be detected from the multipliers, and the multipliers
+    // must not be re-calculated for the provided illuminant.
+    ASSERT_CONTAINS( output, "Found illuminant: '" );
+    assert_success_conversion( output, false );
+}
+
+/// Tests that the illuminant setting has no effect on the result, unless the
+/// illuminant white balancing method is selected.
+void test_illuminant_setting_has_no_effect_with_metadata_wb()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    TestFixture fixture;
+    auto       &test_dir =
+        fixture.with_camera( "Blackmagic", "Cinema Camera" ).build();
+
+    auto image_spec =
+        ImageSpecBuilder().camera( "Blackmagic", "Cinema Camera" ).build();
+    float cam_mul[4] = { 1.5f, 1.0f, 1.2f, 1.0f };
+    image_spec.attribute(
+        "raw:cam_mul", OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 4 ), cam_mul );
+
+    std::vector<std::vector<double>> matrices[2];
+    const std::string                illuminants[2] = { "", "2000K" };
+    for ( size_t i = 0; i < 2; i++ )
+    {
+        ImageConverter converter;
+        converter.settings = SettingsBuilder()
+                                 .database( test_dir.get_database_path() )
+                                 .wb_method( "metadata" )
+                                 .illuminant( illuminants[i] )
+                                 .mat_method( "spectral" )
+                                 .build();
+
+        OIIO::ParamValueList options;
+        OIIO_CHECK_ASSERT( converter.configure( image_spec, options ) );
+        OIIO_CHECK_EQUAL( options.get_string( "rta:FoundIlluminant" ), "d60" );
+        OIIO_CHECK_EQUAL( converter.get_WB_multipliers().size(), 4 );
+        matrices[i] = converter.get_transform_matrix();
+    }
+    OIIO_CHECK_ASSERT( matrices[0] == matrices[1] );
 }
 
 /// Tests prepare_transform_spectral when white balance calculation fails due to invalid illuminant data
@@ -3630,6 +3676,7 @@ int main( int, char ** )
 
         test_rawtoaces_spectral_mode_complete_success_with_default_illuminant_warning();
         test_illuminant_ignored_with_metadata_wb();
+        test_illuminant_setting_has_no_effect_with_metadata_wb();
 
         // Tests for last_error_message functionality
         test_last_error_message_empty_filename();

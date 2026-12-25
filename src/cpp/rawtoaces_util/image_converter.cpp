@@ -2205,11 +2205,18 @@ bool ImageConverter::configure(
 
     if ( is_spectral_white_balance || is_spectral_matrix )
     {
+        // The illuminant setting only applies to the illuminant white balancing
+        // method. The other methods find the illuminant which matches the white
+        // balancing multipliers.
+        Settings spectral_settings = settings;
+        if ( !is_spectral_white_balance )
+            spectral_settings.illuminant.clear();
+
         std::string found_illuminant;
         std::string error_msg;
         if ( !prepare_transform_spectral(
                  image_spec,
-                 settings,
+                 spectral_settings,
                  _wb_multipliers,
                  _transform_matrix,
                  found_illuminant,

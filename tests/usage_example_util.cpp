@@ -17,8 +17,8 @@ void test_ImageConverter_arguments()
     if ( OIIO::openimageio_version() < 30000 )
         return;
 
-    const char *image_path =
-        "../../tests/materials/blackmagic_cinema_camera_cinemadng.dng";
+    const char *image_path = RTA_TEST_MATERIALS_DIR
+        "/blackmagic_cinema_camera_cinemadng.dng";
     std::string absolute_image_path =
         std::filesystem::absolute( image_path ).string();
 
@@ -49,8 +49,8 @@ void test_ImageConverter_settings()
     if ( OIIO::openimageio_version() < 30000 )
         return;
 
-    const char *image_path =
-        "../../tests/materials/blackmagic_cinema_camera_cinemadng.dng";
+    const char *image_path = RTA_TEST_MATERIALS_DIR
+        "/blackmagic_cinema_camera_cinemadng.dng";
     std::string absolute_image_path =
         std::filesystem::absolute( image_path ).string();
 

@@ -6,7 +6,7 @@
 #include <OpenImageIO/unittest.h>
 
 #include <rawtoaces/usage_timer.h>
-#include "../../../src/cpp/misc/helpers.h"
+#include "../src/cpp/misc/helpers.h"
 
 #include <chrono>
 #include <iostream>

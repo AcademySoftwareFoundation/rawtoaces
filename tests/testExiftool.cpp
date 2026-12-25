@@ -19,7 +19,7 @@
 #include "test_utils.h"
 #include <OpenImageIO/unittest.h>
 
-const std::string test_file = "../../tests/materials/BatteryPark.NEF";
+const std::string test_file = RTA_TEST_MATERIALS_DIR "/BatteryPark.NEF";
 
 std::string check(
     bool                            should_succeed = true,

@@ -39,10 +39,10 @@
 
 using namespace rta::util;
 
-const std::string dng_test_file =
-    "../../tests/materials/blackmagic_cinema_camera_cinemadng.dng";
+const std::string dng_test_file = RTA_TEST_MATERIALS_DIR
+    "/blackmagic_cinema_camera_cinemadng.dng";
 
-const std::string nef_test_file = "../../tests/materials/BatteryPark.NEF";
+const std::string nef_test_file = RTA_TEST_MATERIALS_DIR "/BatteryPark.NEF";
 
 std::string convert_linux_path_to_windows_path( const std::string &path )
 {

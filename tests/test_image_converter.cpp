@@ -2983,6 +2983,84 @@ void test_illuminant_wb_without_solved_multipliers_skips_user_mul()
         options.end() );
 }
 
+/// The DNG metadata matrix must be available with every white balancing
+/// method, including the ones which don't provide 4 multipliers.
+void test_DNG_metadata_matrix_with_all_wb_methods()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    TestFixture fixture;
+    auto       &test_dir =
+        fixture.with_camera( "Blackmagic", "Cinema Camera" ).build();
+
+    // OpenImageIO 2.x does not provide the DNG attributes, so set them here to
+    // be able to run this test with all versions.
+    const float cam_mul[4]      = { 1.58983f, 1.0f, 1.26518f, 0.0f };
+    const float color_matrix1[] = { 1.31197f, -0.49679f, 0.01156f, -0.41723f,
+                                    1.44237f, 0.04528f,  0.06723f, 0.2171f,
+                                    0.72651f, 0.0f,      0.0f,     0.0f };
+    const float color_matrix2[] = { 1.00885f, -0.27351f, -0.08258f, -0.48997f,
+                                    1.34441f, 0.11174f,  -0.06406f, 0.32997f,
+                                    0.53917f, 0.0f,      0.0f,      0.0f };
+    const float calibration[16] = { 1, 0, 0, 0, 0, 1, 0, 0,
+                                    0, 0, 1, 0, 0, 0, 0, 0 };
+    const auto  float4          = OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 4 );
+    const auto  float12         = OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 12 );
+    const auto  float16         = OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 16 );
+
+    auto spec = ImageSpecBuilder()
+                    .camera( "Blackmagic", "Cinema Camera" )
+                    .raw_pre_mul( cam_mul, 4 )
+                    .build();
+    spec.attribute( "raw:cam_mul", float4, cam_mul );
+    spec.attribute( "raw:dng:version", 16908288 );
+    spec.attribute( "raw:dng:baseline_exposure", 2.4f );
+    spec.attribute( "raw:dng:calibration_illuminant1", 17 );
+    spec.attribute( "raw:dng:calibration_illuminant2", 21 );
+    spec.attribute( "raw:dng:color_matrix1", float12, color_matrix1 );
+    spec.attribute( "raw:dng:color_matrix2", float12, color_matrix2 );
+    spec.attribute( "raw:dng:camera_calibration1", float16, calibration );
+    spec.attribute( "raw:dng:camera_calibration2", float16, calibration );
+
+    // White-balanced greys must stay neutral.
+    auto check_matrix = []( const ImageConverter &converter ) {
+        const auto &matrix = converter.get_transform_matrix();
+        OIIO_CHECK_EQUAL( matrix.size(), 3 );
+        double grey[3];
+        for ( size_t i = 0; i < 3; i++ )
+            grey[i] = matrix[i][0] + matrix[i][1] + matrix[i][2];
+        OIIO_CHECK_ASSERT( grey[1] > 0.0 );
+        OIIO_CHECK_EQUAL_THRESH( grey[0] / grey[1], 1.0, 1e-4 );
+        OIIO_CHECK_EQUAL_THRESH( grey[2] / grey[1], 1.0, 1e-4 );
+    };
+
+    for ( const std::string wb_method:
+          { "metadata", "illuminant", "box", "custom" } )
+    {
+        ImageConverter converter;
+        converter.settings = SettingsBuilder()
+                                 .database( test_dir.get_database_path() )
+                                 .wb_method( wb_method )
+                                 .illuminant( "D55" )
+                                 .build();
+        converter.settings.matrix_method =
+            ImageConverter::Settings::MatrixMethod::Metadata;
+        converter.settings.custom_camera_make  = "Blackmagic";
+        converter.settings.custom_camera_model = "Cinema Camera";
+        converter.settings.disable_exiftool    = true;
+
+        OIIO::ParamValueList spec_options;
+        OIIO_CHECK_ASSERT( converter.configure( spec, spec_options ) );
+        check_matrix( converter );
+
+        // The same with the attributes coming from an image file.
+        OIIO::ParamValueList file_options;
+        OIIO_CHECK_ASSERT( converter.configure( dng_test_file, file_options ) );
+        if ( OIIO::openimageio_version() >= 30000 )
+            check_matrix( converter );
+    }
+}
+
 void test_metadata_wb_being_set()
 {
     // Set the WB multipliers in the image spec, as if they came from an
@@ -3575,6 +3653,7 @@ int main( int, char ** )
 
         test_illuminant_wb_sets_raw_user_mul();
         test_illuminant_wb_without_solved_multipliers_skips_user_mul();
+        test_DNG_metadata_matrix_with_all_wb_methods();
         test_metadata_wb_being_set();
         test_custom_wb_being_set();
 

@@ -606,6 +606,45 @@ void testIDT_GetDNGTransformMatrix()
                 transform_matrix[i][j], matrix[i][j], 1e-5 );
 }
 
+/// Without neutral RGB values the solver must not crash, and must keep
+/// white-balanced greys neutral.
+void testIDT_GetDNGTransformMatrix_EmptyNeutral()
+{
+    rta::core::Metadata metadata;
+    init_metadata( metadata );
+    metadata.neutral_RGB.clear();
+    rta::core::MetadataSolver solver( metadata );
+
+    OIIO_CHECK_ASSERT( solver.calculate_transform() );
+    OIIO_CHECK_EQUAL( solver.transform_matrix.size(), 3 );
+
+    std::vector<double> grey =
+        rta::core::math::product( solver.transform_matrix, { 1.0, 1.0, 1.0 } );
+    OIIO_CHECK_ASSERT( grey[1] > 0.0 );
+    OIIO_CHECK_EQUAL_THRESH( grey[0] / grey[1], 1.0, 1e-4 );
+    OIIO_CHECK_EQUAL_THRESH( grey[2] / grey[1], 1.0, 1e-4 );
+}
+
+/// If the camera response to the white point can not be calculated, the solver
+/// must report it, and not return a matrix.
+void testIDT_GetDNGTransformMatrix_EmptyNeutral_Fail()
+{
+    rta::core::Metadata metadata;
+    init_metadata( metadata );
+    metadata.neutral_RGB.clear();
+    // Large values can be inverted, but the result is too small to be inverted
+    // back.
+    for ( auto &calibration: metadata.calibration )
+        for ( auto &value: calibration.XYZ_to_RGB_matrix )
+            value *= 1e5;
+    rta::core::MetadataSolver solver( metadata );
+
+    OIIO_CHECK_ASSERT( !solver.calculate_transform() );
+    OIIO_CHECK_EQUAL(
+        solver.last_error_message, "Camera-to-XYZ matrix is not invertible." );
+    OIIO_CHECK_EQUAL( solver.transform_matrix.size(), 0 );
+}
+
 void testIDT_calculate_transform_Fail()
 {
     std::vector<double> non_invertible_mat = { 1, 0, 0, 1, 0, 0, 1, 0, 0 };
@@ -662,6 +701,8 @@ int main( int, char ** )
     testIDT_GetDNGCATMatrix();
     testIDT_GetDNGIDTMatrix();
     testIDT_GetDNGTransformMatrix();
+    testIDT_GetDNGTransformMatrix_EmptyNeutral();
+    testIDT_GetDNGTransformMatrix_EmptyNeutral_Fail();
     testIDT_calculate_transform_Fail();
 
     return unit_test_failures;

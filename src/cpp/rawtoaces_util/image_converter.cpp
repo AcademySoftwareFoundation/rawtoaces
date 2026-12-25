@@ -569,12 +569,13 @@ bool prepare_transform_DNG(
         image_spec.get_float_attribute( "raw:dng:baseline_exposure" ) );
 
     // Step 2: Extract neutral RGB values from camera multipliers
-    if ( wb_multipliers.size() == 4 )
+    // Spectral white balancing provides 3 values, the other methods provide 4.
+    if ( wb_multipliers.size() == 3 || wb_multipliers.size() == 4 )
     {
         double r  = wb_multipliers[0];
         double g  = wb_multipliers[1];
         double b  = wb_multipliers[2];
-        double g2 = wb_multipliers[3];
+        double g2 = wb_multipliers.size() == 4 ? wb_multipliers[3] : 0.0;
 
         if ( std::abs( g2 ) > 1e-9 )
         {

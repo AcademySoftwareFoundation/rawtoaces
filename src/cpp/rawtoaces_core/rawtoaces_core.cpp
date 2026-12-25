@@ -1522,11 +1522,35 @@ static bool calculate_DNG_IDT_matrix(
             // The camera_to_XYZ_matrix expects camera raw values, but the
             // pixels we get from libraw are white-balanced. Undo the
             // white-balancing as the first step.
+            std::vector<double> neutral_RGB = metadata.neutral_RGB;
+            if ( neutral_RGB.empty() )
+            {
+                // The white balance is not known upfront, for example when
+                // LibRaw derives it from the pixels. White-balanced greys are
+                // still equal in all channels, so use the camera response to
+                // the white point, which keeps them neutral in the output.
+                std::vector<std::vector<double>> XYZ_to_camera_matrix;
+                if ( !math::inverse(
+                         camera_to_XYZ_matrix, XYZ_to_camera_matrix ) )
+                {
+                    error_message = "Camera-to-XYZ matrix is not invertible.";
+                    out_matrix.resize( 0 );
+                    return false;
+                }
+
+                neutral_RGB = math::product(
+                    XYZ_to_camera_matrix, camera_XYZ_white_point );
+                double max_value =
+                    *std::max_element( neutral_RGB.begin(), neutral_RGB.end() );
+                for ( auto &value: neutral_RGB )
+                    value /= max_value;
+            }
+
             std::vector<std::vector<double>> result(
                 3, std::vector<double>( 3 ) );
-            result[0][0] = metadata.neutral_RGB[0];
-            result[1][1] = metadata.neutral_RGB[1];
-            result[2][2] = metadata.neutral_RGB[2];
+            result[0][0] = neutral_RGB[0];
+            result[1][1] = neutral_RGB[1];
+            result[2][2] = neutral_RGB[2];
 
             result = math::product( camera_to_XYZ_matrix, result );
             result = math::product( CAT_matrix, result );

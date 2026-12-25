@@ -2014,6 +2014,10 @@ bool ImageConverter::configure(
 bool ImageConverter::configure(
     const OIIO::ImageSpec &image_spec, OIIO::ParamValueList &options )
 {
+    // Do not carry the multipliers over from the previous image. They are only
+    // set below if known for this one.
+    _wb_multipliers.clear();
+
     options["raw:use_camera_wb"] = 0;
     options["raw:use_auto_wb"]   = 0;
 

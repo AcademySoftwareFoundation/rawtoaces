@@ -3186,6 +3186,38 @@ void test_metadata_wb_being_set()
     OIIO_CHECK_EQUAL_THRESH( wb_multipliers[3], 1.2f, 1e-5 );
 }
 
+/// The multipliers of one image must not be used for the next one.
+void test_wb_is_reset_between_images()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    float           wb[4] = { 3.0f, 1.0f, 1.2f, 1.0f };
+    OIIO::ImageSpec spec_with_wb;
+    spec_with_wb.attribute(
+        "raw:cam_mul", OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 4 ), wb );
+    OIIO::ImageSpec spec_without_wb;
+
+    ImageConverter converter;
+    converter.settings.matrix_method =
+        ImageConverter::Settings::MatrixMethod::Metadata;
+
+    OIIO::ParamValueList hints1;
+    OIIO_CHECK_ASSERT( converter.configure( spec_with_wb, hints1 ) );
+    OIIO_CHECK_EQUAL( converter.get_WB_multipliers().size(), 4 );
+
+    // No multipliers in the file.
+    OIIO::ParamValueList hints2;
+    OIIO_CHECK_ASSERT( converter.configure( spec_without_wb, hints2 ) );
+    OIIO_CHECK_EQUAL( converter.get_WB_multipliers().size(), 0 );
+
+    // The multipliers are present, but not used.
+    OIIO_CHECK_ASSERT( converter.configure( spec_with_wb, hints1 ) );
+    converter.settings.WB_method = ImageConverter::Settings::WBMethod::Box;
+    OIIO::ParamValueList hints3;
+    OIIO_CHECK_ASSERT( converter.configure( spec_with_wb, hints3 ) );
+    OIIO_CHECK_EQUAL( converter.get_WB_multipliers().size(), 0 );
+}
+
 void test_custom_wb_being_set()
 {
     rta::util::ImageConverter converter;
@@ -3796,6 +3828,7 @@ int main( int, char ** )
         test_illuminant_wb_without_solved_multipliers_skips_user_mul();
         test_DNG_metadata_matrix_with_all_wb_methods();
         test_metadata_wb_being_set();
+        test_wb_is_reset_between_images();
         test_custom_wb_being_set();
         test_DNG_metadata_matrix_ignores_wb_scale();
 

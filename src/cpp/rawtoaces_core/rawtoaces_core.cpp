@@ -28,12 +28,15 @@ TransformSolver::TransformSolver()
 /// The function converts a correlated color temperature to CIE 1931 chromaticity coordinates
 /// using empirical formulas for different temperature ranges.
 ///
-/// @param cct The correlated color temperature in Kelvin
+/// @param cct The correlated color temperature in Kelvin, from 4000 to 25000
 /// @return A vector containing [x, y] chromaticity coordinates
 std::vector<double> CCT_to_xy( const double &cct )
 {
     double x;
-    if ( cct >= 4002.15 && cct <= 7003.77 )
+    // The formula changes at the nominal 7000K, which is 7003.77K after the
+    // revision of the radiation constant c2. The lower end is not checked here,
+    // as the first formula is the one to use from 4000K up.
+    if ( cct <= 7003.77 )
     {
         x =
             ( 0.244063 + 99.11 / cct +

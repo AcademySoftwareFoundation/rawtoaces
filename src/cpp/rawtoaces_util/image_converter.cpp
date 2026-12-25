@@ -2040,7 +2040,7 @@ bool ImageConverter::configure(
             settings.crop_box );
     }
 
-    if ( settings.chromatic_aberration[0] != 1.0f &&
+    if ( settings.chromatic_aberration[0] != 1.0f ||
          settings.chromatic_aberration[1] != 1.0f )
     {
         options.attribute(

@@ -2995,6 +2995,40 @@ void test_lens_correction_type()
         rta::util::ImageConverter::Settings::LensCorrectionType::Aberration ) );
 }
 
+/// The correction must be passed to LibRaw if any of the two factors is set.
+void test_chromatic_aberration_being_set()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    const float factors[][2] = {
+        { 1.0f, 1.0f }, { 1.01f, 1.0f }, { 1.0f, 0.99f }, { 1.01f, 0.99f }
+    };
+
+    for ( const auto &factor: factors )
+    {
+        ImageConverter converter;
+        converter.settings.matrix_method =
+            ImageConverter::Settings::MatrixMethod::Metadata;
+        converter.settings.chromatic_aberration[0] = factor[0];
+        converter.settings.chromatic_aberration[1] = factor[1];
+
+        OIIO::ImageSpec      spec;
+        OIIO::ParamValueList options;
+        OIIO_CHECK_ASSERT( converter.configure( spec, options ) );
+
+        const auto aber = options.find(
+            "raw:aber", OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 2 ) );
+        bool is_set   = aber != options.end();
+        bool expected = factor[0] != 1.0f || factor[1] != 1.0f;
+        OIIO_CHECK_EQUAL( is_set, expected );
+        if ( is_set )
+        {
+            OIIO_CHECK_EQUAL( aber->get_float_indexed( 0 ), factor[0] );
+            OIIO_CHECK_EQUAL( aber->get_float_indexed( 1 ), factor[1] );
+        }
+    }
+}
+
 /// Illuminant white balance solves three RGB multipliers and passes four
 /// values to LibRaw, repeating the first green.
 void test_illuminant_wb_sets_raw_user_mul()
@@ -3834,6 +3868,7 @@ int main( int, char ** )
 
         // Tests for lens correction types
         test_lens_correction_type();
+        test_chromatic_aberration_being_set();
 
         // Test compression warning.
         test_save_image_compression_warning();

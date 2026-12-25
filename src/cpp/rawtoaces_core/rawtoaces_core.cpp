@@ -456,7 +456,16 @@ bool SpectralSolver::find_camera(
 
     for ( const auto &camera_file: camera_files )
     {
-        camera.load( camera_file );
+        std::string error_message;
+        if ( !camera.load( camera_file, true, &error_message ) )
+        {
+            // The object may be partially filled at this point.
+            camera = SpectralData();
+            if ( verbosity > 0 )
+                std::cerr << "Warning: Skipping the camera data file. "
+                          << error_message << std::endl;
+            continue;
+        }
 
         if ( is_not_equal_insensitive( camera.manufacturer, dst_make ) )
             continue;

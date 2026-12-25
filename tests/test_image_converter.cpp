@@ -847,6 +847,47 @@ void test_find_camera_alias()
     OIIO_CHECK_EQUAL( solver.camera.model, "EOS_R6" );
 }
 
+/// A camera data file which can not be loaded must not be used, even if the
+/// make and model in its header match.
+void test_find_camera_skips_invalid_files()
+{
+    std::cout << "\n" << __FUNCTION__ << std::endl;
+
+    // The wavelength step changes from 5 to 6.
+    TestFixture    fixture;
+    nlohmann::json bad_data = { { "400", { 0.1, 0.1, 0.1 } },
+                                { "405", { 0.2, 0.2, 0.2 } },
+                                { "411", { 0.3, 0.3, 0.3 } } };
+    auto          &test_dir = fixture
+                         .with_camera(
+                             "Brand",
+                             "Model",
+                             nlohmann::json::array( { "R", "G", "B" } ),
+                             bad_data )
+                         .build();
+
+    rta::core::SpectralSolver solver( { test_dir.get_database_path() } );
+    solver.verbosity = 1;
+
+    // The second call checks that nothing is left from the first one.
+    for ( size_t i = 0; i < 2; i++ )
+    {
+        bool        result = true;
+        std::string output = capture_stderr(
+            [&]() { result = solver.find_camera( "Brand", "Model" ); } );
+        OIIO_CHECK_ASSERT( !result );
+        OIIO_CHECK_EQUAL( solver.camera.data.size(), 0 );
+        ASSERT_CONTAINS( output, "Inconsistent wavelength step" );
+    }
+
+    // A valid file for the same camera must be found.
+    fixture.with_camera( "Brand", "Model" );
+    capture_stderr( [&]() {
+        OIIO_CHECK_ASSERT( solver.find_camera( "Brand", "Model" ) );
+    } );
+    OIIO_CHECK_EQUAL( solver.camera["R"].values.size(), 81 );
+}
+
 std::string run_rawtoaces_with_data_dir(
     std::vector<std::string> args, // Pass by value to avoid modifying original
     TestDirectory           &test_dir,
@@ -3784,6 +3825,7 @@ int main( int, char ** )
         test_get_supported_cameras( false );
         test_get_supported_cameras( true );
         test_find_camera_alias();
+        test_find_camera_skips_invalid_files();
 
         // Tests for parse_parameters
         test_parse_parameters_list_formats();

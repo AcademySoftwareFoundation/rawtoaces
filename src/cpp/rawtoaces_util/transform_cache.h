@@ -17,6 +17,7 @@ namespace cache
 // -----------------------------------------------------------------------------
 
 using CameraAndIlluminantDescriptor = std::tuple<
+    std::string, // database search path
     std::string, // camera make
     std::string, // camera model
     std::string  // illuminant
@@ -32,6 +33,7 @@ get_WB_from_illuminant_cache();
 // -----------------------------------------------------------------------------
 
 using CameraAndWBDescriptor = std::tuple<
+    std::string,          // database search path
     std::string,          // camera make
     std::string,          // camera model
     std::array<double, 3> // white balancing weights

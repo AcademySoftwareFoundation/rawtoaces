@@ -7,6 +7,7 @@
 #endif
 
 #include "test_utils.h"
+#include "test_data_helpers.h"
 #include <OpenImageIO/unittest.h>
 
 #include "../src/cpp/rawtoaces_util/colour_transforms.h"
@@ -245,6 +246,83 @@ void test_fetch_multipliers_from_illuminant_failure_clears_output()
         error_message, "Failed to calculate white balance multipliers" );
 }
 
+/// The same camera can be present in several databases. The results cached for
+/// one database must not be used for another one.
+void test_fetch_uses_the_requested_database()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    // Two databases with different data for the same camera.
+    TestFixture fixture1, fixture2;
+    auto &test_dir1 = fixture1.with_camera( "DbBrand", "DbModel" ).build();
+    auto &test_dir2 = fixture2.with_camera( "DbBrand", "DbModel" ).build();
+
+    rta::core::SpectralSolver solver1( { test_dir1.get_database_path() } );
+    rta::core::SpectralSolver solver2( { test_dir2.get_database_path() } );
+
+    std::string camera_path = solver2.collect_data_files( "camera" ).at( 0 );
+    rta::core::SpectralData camera;
+    OIIO_CHECK_ASSERT( camera.load( camera_path ) );
+    for ( auto &value: camera["R"].values )
+        value *= 2.0;
+    save_spectral_json( camera, camera_path );
+
+    std::vector<double>              multipliers1, multipliers2;
+    std::vector<std::vector<double>> matrix1, matrix2;
+    std::string                      error_message;
+
+    auto fetch = [&]( rta::core::SpectralSolver        &solver,
+                      std::vector<double>              &multipliers,
+                      std::vector<std::vector<double>> &matrix ) {
+        OIIO_CHECK_ASSERT( rta::util::fetch_multipliers_from_illuminant(
+            "DbBrand",
+            "DbModel",
+            "d55",
+            solver,
+            0,
+            false,
+            multipliers,
+            error_message ) );
+        OIIO_CHECK_ASSERT( rta::util::fetch_matrix_from_illuminant(
+            "DbBrand",
+            "DbModel",
+            "d55",
+            solver,
+            0,
+            false,
+            matrix,
+            error_message ) );
+    };
+    fetch( solver1, multipliers1, matrix1 );
+    fetch( solver2, multipliers2, matrix2 );
+
+    OIIO_CHECK_EQUAL_THRESH( multipliers2[0], multipliers1[0] / 2.0, 1e-5 );
+    OIIO_CHECK_EQUAL_THRESH( multipliers2[2], multipliers1[2], 1e-5 );
+
+    // The illuminant lookup must see the difference as well.
+    std::string illuminant1, illuminant2;
+    OIIO_CHECK_ASSERT( rta::util::fetch_illuminant_from_multipliers(
+        "DbBrand",
+        "DbModel",
+        multipliers2,
+        solver1,
+        0,
+        false,
+        illuminant1,
+        error_message ) );
+    OIIO_CHECK_ASSERT( rta::util::fetch_illuminant_from_multipliers(
+        "DbBrand",
+        "DbModel",
+        multipliers2,
+        solver2,
+        0,
+        false,
+        illuminant2,
+        error_message ) );
+    OIIO_CHECK_EQUAL( illuminant2, "d55" );
+    OIIO_CHECK_NE( illuminant1, illuminant2 );
+}
+
 /// Verifies IDT matrix calculation and cache hit for illuminant lookup.
 void test_fetch_matrix_from_illuminant_cache_hit()
 {
@@ -470,6 +548,7 @@ int main( int, char ** )
     test_fetch_illuminant_from_multipliers_cache_disabled();
     test_fetch_multipliers_from_illuminant_cache_hit();
     test_fetch_multipliers_from_illuminant_failure_clears_output();
+    test_fetch_uses_the_requested_database();
     test_fetch_matrix_from_illuminant_cache_hit();
     test_fetch_matrix_from_metadata_cache_hit_and_values();
     test_fetch_matrix_from_metadata_failure_clears_output();

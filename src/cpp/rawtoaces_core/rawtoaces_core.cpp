@@ -176,6 +176,11 @@ SpectralSolver::SpectralSolver(
     : _search_directories( search_directories ), _wb_multipliers( 3, 1.0 )
 {}
 
+const std::vector<std::string> &SpectralSolver::get_search_directories() const
+{
+    return _search_directories;
+}
+
 /// Scale the illuminant (Light Source) to camera sensitivity data using the green channel.
 /// This function normalizes the illuminant spectral data by scaling it based on the camera's
 /// green channel. The scaling ensures proper integration between camera sensitivity

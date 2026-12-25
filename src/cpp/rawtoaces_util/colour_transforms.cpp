@@ -100,6 +100,13 @@ bool configure_spectral_solver(
     return true;
 }
 
+/// The database search path as a single string, to be used in the cache keys.
+/// The same camera can have different spectral data in different databases.
+static std::string database_path( const core::SpectralSolver &solver )
+{
+    return OIIO::Strutil::join( solver.get_search_directories(), ";" );
+}
+
 std::shared_ptr<const cache::IlluminantAndWBData>
 solve_illuminant_from_multipliers(
     const std::string         &camera_make,
@@ -153,6 +160,7 @@ bool fetch_illuminant_from_multipliers(
     assert( wb_multipliers.size() == 3 );
 
     cache::CameraAndWBDescriptor descriptor = {
+        database_path( solver ),
         camera_make,
         camera_model,
         { wb_multipliers[0], wb_multipliers[1], wb_multipliers[2] }
@@ -242,9 +250,9 @@ bool fetch_multipliers_from_illuminant(
     std::vector<double>  &out_multipliers,
     std::string          &error_message )
 {
-    cache::CameraAndIlluminantDescriptor descriptor = { camera_make,
-                                                        camera_model,
-                                                        in_illuminant };
+    cache::CameraAndIlluminantDescriptor descriptor = {
+        database_path( solver ), camera_make, camera_model, in_illuminant
+    };
 
     auto &WB_from_illuminant_cache = cache::get_WB_from_illuminant_cache();
 
@@ -341,9 +349,9 @@ bool fetch_matrix_from_illuminant(
     std::vector<std::vector<double>> &out_matrix,
     std::string                      &error_message )
 {
-    cache::CameraAndIlluminantDescriptor descriptor = { camera_make,
-                                                        camera_model,
-                                                        in_illuminant };
+    cache::CameraAndIlluminantDescriptor descriptor = {
+        database_path( solver ), camera_make, camera_model, in_illuminant
+    };
 
     auto &matrix_from_illuminant_cache =
         cache::get_matrix_from_illuminant_cache();

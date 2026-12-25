@@ -777,8 +777,9 @@ void set_path( bool enable )
 #endif
         // clang-format on
 
-        std::string path = "../../tests/materials/lensfun_db";
-        path             = path + separator + "../" + path;
+        // Provide two locations to check that the list gets split.
+        std::string path = RTA_TEST_MATERIALS_DIR "/lensfun_db";
+        path             = path + separator + path;
         set_env_var( "RAWTOACES_LENSFUNDB_PATH", path );
     }
     else

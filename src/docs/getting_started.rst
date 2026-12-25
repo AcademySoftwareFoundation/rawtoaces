@@ -304,7 +304,7 @@ RAW and Diagnostic Options
      - Select AHD by name.
    * - ``-t 0``
      - ``--flip 0``
-     - Disable rotation. Other orientations use the current EXIF codes; v1's numeric orientation codes must not be copied unchanged.
+     - Disable rotation. The other orientation codes are the same as in v1: 3 = 180 degrees, 5 = 90 degrees counter-clockwise, 6 = 90 degrees clockwise.
    * - ``-f``
      - No equivalent option.
      - v1's four-color interpolation flag was not an orientation flag.

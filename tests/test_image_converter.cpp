@@ -39,10 +39,10 @@
 
 using namespace rta::util;
 
-const std::string dng_test_file =
-    "../../tests/materials/blackmagic_cinema_camera_cinemadng.dng";
+const std::string dng_test_file = RTA_TEST_MATERIALS_DIR
+    "/blackmagic_cinema_camera_cinemadng.dng";
 
-const std::string nef_test_file = "../../tests/materials/BatteryPark.NEF";
+const std::string nef_test_file = RTA_TEST_MATERIALS_DIR "/BatteryPark.NEF";
 
 std::string convert_linux_path_to_windows_path( const std::string &path )
 {
@@ -139,7 +139,10 @@ std::string to_os_path( std::string linux_path )
 }
 #endif
 
-void assert_success_conversion( const std::string &output )
+/// @param is_WB_solved Whether the white balance coefficients are expected to
+/// be calculated from the spectral data, or taken from elsewhere.
+void assert_success_conversion(
+    const std::string &output, bool is_WB_solved = true )
 {
     // Assert that the command succeeded (no error messages)
     ASSERT_NOT_CONTAINS( output, "Failed to find" );
@@ -153,8 +156,11 @@ void assert_success_conversion( const std::string &output )
     ASSERT_CONTAINS( output, "Loading image" );
     ASSERT_CONTAINS( output, "Saving image" );
 
-    // Assert that white balance coefficients were calculated
-    ASSERT_CONTAINS( output, "White balance coefficients" );
+    // Assert that white balance coefficients were calculated only if needed
+    if ( is_WB_solved )
+        ASSERT_CONTAINS( output, "White balance coefficients" );
+    else
+        ASSERT_NOT_CONTAINS( output, "White balance coefficients" );
 
     // Assert that IDT matrix was calculated
     ASSERT_CONTAINS( output, "Input Device Transform (IDT) matrix" );
@@ -841,6 +847,47 @@ void test_find_camera_alias()
     OIIO_CHECK_EQUAL( solver.camera.model, "EOS_R6" );
 }
 
+/// A camera data file which can not be loaded must not be used, even if the
+/// make and model in its header match.
+void test_find_camera_skips_invalid_files()
+{
+    std::cout << "\n" << __FUNCTION__ << std::endl;
+
+    // The wavelength step changes from 5 to 6.
+    TestFixture    fixture;
+    nlohmann::json bad_data = { { "400", { 0.1, 0.1, 0.1 } },
+                                { "405", { 0.2, 0.2, 0.2 } },
+                                { "411", { 0.3, 0.3, 0.3 } } };
+    auto          &test_dir = fixture
+                         .with_camera(
+                             "Brand",
+                             "Model",
+                             nlohmann::json::array( { "R", "G", "B" } ),
+                             bad_data )
+                         .build();
+
+    rta::core::SpectralSolver solver( { test_dir.get_database_path() } );
+    solver.verbosity = 1;
+
+    // The second call checks that nothing is left from the first one.
+    for ( size_t i = 0; i < 2; i++ )
+    {
+        bool        result = true;
+        std::string output = capture_stderr(
+            [&]() { result = solver.find_camera( "Brand", "Model" ); } );
+        OIIO_CHECK_ASSERT( !result );
+        OIIO_CHECK_EQUAL( solver.camera.data.size(), 0 );
+        ASSERT_CONTAINS( output, "Inconsistent wavelength step" );
+    }
+
+    // A valid file for the same camera must be found.
+    fixture.with_camera( "Brand", "Model" );
+    capture_stderr( [&]() {
+        OIIO_CHECK_ASSERT( solver.find_camera( "Brand", "Model" ) );
+    } );
+    OIIO_CHECK_EQUAL( solver.camera["R"].values.size(), 81 );
+}
+
 std::string run_rawtoaces_with_data_dir(
     std::vector<std::string> args, // Pass by value to avoid modifying original
     TestDirectory           &test_dir,
@@ -1016,7 +1063,8 @@ void check_parse_parameters_lens_correction(
     }
     else
     {
-        ASSERT_CONTAINS( output, "Unknown lens correction mode '" );
+        ASSERT_CONTAINS(
+            converter.last_error_message, "Unknown lens correction mode '" );
     }
 }
 
@@ -2077,6 +2125,60 @@ void test_auto_detect_illuminant_with_normalization()
         { "Found illuminant: 'd55'." } );
 }
 
+/// Tests that auto-detection finds the illuminant the multipliers were
+/// calculated for, including the warm ones, where red is the smallest.
+void test_auto_detect_illuminant_round_trip()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    TestFixture fixture;
+    auto       &test_dir =
+        fixture.with_camera( "Blackmagic", "Cinema Camera" ).build();
+    auto image_spec =
+        ImageSpecBuilder().camera( "Blackmagic", "Cinema Camera" ).build();
+
+    bool has_small_red = false;
+    for ( const std::string illuminant:
+          { "1500k", "2000k", "2500k", "3000k", "3500k", "d55", "d65" } )
+    {
+        std::vector<double>              multipliers;
+        std::vector<std::vector<double>> matrix;
+        std::string                      found_illuminant;
+        std::string                      error_message;
+
+        // Calculate the multipliers for a known illuminant.
+        auto settings = SettingsBuilder()
+                            .database( test_dir.get_database_path() )
+                            .illuminant( illuminant )
+                            .verbosity( 0 )
+                            .build();
+        settings.disable_cache = true;
+        OIIO_CHECK_ASSERT( prepare_transform_spectral(
+            image_spec,
+            settings,
+            multipliers,
+            matrix,
+            found_illuminant,
+            error_message ) );
+        OIIO_CHECK_EQUAL( multipliers.size(), 3 );
+        has_small_red |= multipliers[0] < multipliers[1];
+
+        // Find the illuminant from the multipliers.
+        multipliers.push_back( multipliers[1] );
+        settings.illuminant.clear();
+        OIIO_CHECK_ASSERT( prepare_transform_spectral(
+            image_spec,
+            settings,
+            multipliers,
+            matrix,
+            found_illuminant,
+            error_message ) );
+        OIIO_CHECK_EQUAL( found_illuminant, illuminant );
+    }
+    // Make sure the case in question is covered.
+    OIIO_CHECK_ASSERT( has_small_red );
+}
+
 /// Tests that prepare_transform_spectral fails when IDT matrix calculation fails
 void test_prepare_transform_spectral_idt_calculation_fail()
 {
@@ -2309,7 +2411,47 @@ void test_illuminant_ignored_with_metadata_wb()
         output,
         "Warning: the \"--illuminant\" parameter provided but the white balancing mode different from \"illuminant\" requested. The custom illuminant will be ignored." );
 
-    assert_success_conversion( output );
+    // The illuminant must be detected from the multipliers, and the multipliers
+    // must not be re-calculated for the provided illuminant.
+    ASSERT_CONTAINS( output, "Found illuminant: '" );
+    assert_success_conversion( output, false );
+}
+
+/// Tests that the illuminant setting has no effect on the result, unless the
+/// illuminant white balancing method is selected.
+void test_illuminant_setting_has_no_effect_with_metadata_wb()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    TestFixture fixture;
+    auto       &test_dir =
+        fixture.with_camera( "Blackmagic", "Cinema Camera" ).build();
+
+    auto image_spec =
+        ImageSpecBuilder().camera( "Blackmagic", "Cinema Camera" ).build();
+    float cam_mul[4] = { 1.5f, 1.0f, 1.2f, 1.0f };
+    image_spec.attribute(
+        "raw:cam_mul", OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 4 ), cam_mul );
+
+    std::vector<std::vector<double>> matrices[2];
+    const std::string                illuminants[2] = { "", "2000K" };
+    for ( size_t i = 0; i < 2; i++ )
+    {
+        ImageConverter converter;
+        converter.settings = SettingsBuilder()
+                                 .database( test_dir.get_database_path() )
+                                 .wb_method( "metadata" )
+                                 .illuminant( illuminants[i] )
+                                 .mat_method( "spectral" )
+                                 .build();
+
+        OIIO::ParamValueList options;
+        OIIO_CHECK_ASSERT( converter.configure( image_spec, options ) );
+        OIIO_CHECK_EQUAL( options.get_string( "rta:FoundIlluminant" ), "d60" );
+        OIIO_CHECK_EQUAL( converter.get_WB_multipliers().size(), 4 );
+        matrices[i] = converter.get_transform_matrix();
+    }
+    OIIO_CHECK_ASSERT( matrices[0] == matrices[1] );
 }
 
 /// Tests prepare_transform_spectral when white balance calculation fails due to invalid illuminant data
@@ -2412,16 +2554,25 @@ void test_main_parse_parameters_failure()
     std::cout << std::endl
               << "test_main_parse_parameters_failure()" << std::endl;
 
-    // Test with invalid white balance method
-    auto args = CommandBuilder().wb_method( "invalid_method" ).build();
+    const std::map<std::string, std::string> tests = {
+        { "--wb-method",
+          "Error: Unsupported white balancing method: 'invalid'. The following methods are supported: metadata, illuminant, box, custom." },
+        { "--mat-method",
+          "Error: Unsupported matrix method: 'invalid'. The following methods are supported: auto, spectral, metadata, Adobe, custom." },
+        { "--crop-mode",
+          "Error: Unsupported cropping mode: 'invalid'. The following modes are supported: off, soft, hard." },
+        { "--demosaic",
+          "Error: Unsupported demosaicing algorithm: 'invalid'. The following algorithms are supported: " }
+    };
 
-    // This should fail with exit code 1 due to parse_parameters failure
-    std::string output = run_rawtoaces_command( args, true );
+    for ( const auto &[option, expected]: tests )
+    {
+        auto args = CommandBuilder().arg( option ).arg( "invalid" ).build();
 
-    // Assert on expected error message
-    ASSERT_CONTAINS(
-        output,
-        "Unsupported white balancing method: 'invalid_method'. The following methods are supported: metadata, illuminant, box, custom." );
+        // This should fail with exit code 1 due to parse_parameters failure
+        std::string output = run_rawtoaces_command( args, true );
+        ASSERT_CONTAINS( output, expected );
+    }
 }
 
 /// Tests that last_error_message is set when processing empty filename
@@ -2690,6 +2841,58 @@ void test_main_no_files_processed()
     ASSERT_NOT_CONTAINS( output, "Processing file" );
 }
 
+/// Tests that a file without the camera name can be configured when exiftool is
+/// not available, unless the camera name is needed.
+void test_configure_without_camera_name_and_exiftool()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    // Make a copy of the test image with the camera name removed, by replacing
+    // the UniqueCameraModel tag (0xC614, of type 2) with an unknown one.
+    std::ifstream     input( dng_test_file, std::ios::binary );
+    std::stringstream stream;
+    stream << input.rdbuf();
+    std::string       data = stream.str();
+    const std::string tag( "\xC6\x14\x00\x02", 4 );
+    const size_t      pos = data.find( tag );
+    OIIO_CHECK_ASSERT( pos != std::string::npos );
+    if ( pos == std::string::npos )
+        return;
+    data.replace( pos, 2, "\xFF\xFF" );
+
+    TestDirectory     test_dir;
+    const std::string path =
+        ( std::filesystem::path( test_dir.path() ) / "no_name.dng" ).string();
+    std::ofstream( path, std::ios::binary ) << data;
+
+    set_exiftool_path( false, false );
+
+    ImageConverter converter;
+    converter.settings.matrix_method =
+        ImageConverter::Settings::MatrixMethod::Metadata;
+
+    bool        result = false;
+    std::string output = capture_stderr( [&]() {
+        OIIO::ParamValueList options;
+        result = converter.configure( path, options );
+    } );
+    OIIO_CHECK_ASSERT( result );
+    OIIO_CHECK_ASSERT( converter.status == ImageConverter::Status::Success );
+    OIIO_CHECK_EQUAL( converter.last_error_message, "" );
+    ASSERT_CONTAINS( output, "Warning: Failed to fetch the metadata" );
+    ASSERT_CONTAINS( output, "Exiftool not found" );
+
+    converter.settings.matrix_method =
+        ImageConverter::Settings::MatrixMethod::Spectral;
+    OIIO::ParamValueList options;
+    OIIO_CHECK_ASSERT( !converter.configure( path, options ) );
+    OIIO_CHECK_ASSERT(
+        converter.status == ImageConverter::Status::ConfigurationError );
+    ASSERT_CONTAINS( converter.last_error_message, "Exiftool not found" );
+
+    set_exiftool_path( true, true );
+}
+
 void test_fetch_missing_metadata()
 {
     std::cout << std::endl << "test_fetch_missing_metadata()" << std::endl;
@@ -2733,11 +2936,57 @@ void test_fetch_missing_metadata()
         dng_test_file, converter.settings, spec, error_message );
     OIIO_CHECK_ASSERT( result );
 
-    spec.extra_attribs.remove( "cameraMake" );
-    spec.extra_attribs.remove( "cameraModel" );
-    result = fetch_missing_metadata(
-        "wrong_filename", converter.settings, spec, error_message );
-    OIIO_CHECK_ASSERT( !result );
+    // The camera name is only required by the methods which use spectral data.
+    using Settings = ImageConverter::Settings;
+    const std::vector<
+        std::tuple<Settings::WBMethod, Settings::MatrixMethod, bool>>
+        methods = { { Settings::WBMethod::Metadata,
+                      Settings::MatrixMethod::Auto,
+                      true },
+                    { Settings::WBMethod::Metadata,
+                      Settings::MatrixMethod::Metadata,
+                      true },
+                    { Settings::WBMethod::Metadata,
+                      Settings::MatrixMethod::Adobe,
+                      true },
+                    { Settings::WBMethod::Custom,
+                      Settings::MatrixMethod::Custom,
+                      true },
+                    { Settings::WBMethod::Metadata,
+                      Settings::MatrixMethod::Spectral,
+                      false },
+                    { Settings::WBMethod::Illuminant,
+                      Settings::MatrixMethod::Metadata,
+                      false } };
+    for ( const auto &[WB_method, matrix_method, expected_result]: methods )
+    {
+        converter.settings.WB_method     = WB_method;
+        converter.settings.matrix_method = matrix_method;
+        spec.extra_attribs.remove( "cameraMake" );
+        spec.extra_attribs.remove( "cameraModel" );
+        error_message.clear();
+        result = fetch_missing_metadata(
+            "wrong_filename", converter.settings, spec, error_message );
+        OIIO_CHECK_EQUAL( result, expected_result );
+        // The reason must be available in both cases.
+        OIIO_CHECK_ASSERT( !error_message.empty() );
+    }
+
+    // A mandatory lens correction needs the camera name as well.
+    converter.settings.WB_method     = Settings::WBMethod::Metadata;
+    converter.settings.matrix_method = Settings::MatrixMethod::Metadata;
+    for ( bool is_required: { false, true } )
+    {
+        converter.settings.require_lens_correction = is_required;
+        spec.extra_attribs.remove( "cameraMake" );
+        spec.extra_attribs.remove( "cameraModel" );
+        result = fetch_missing_metadata(
+            "wrong_filename", converter.settings, spec, error_message );
+        OIIO_CHECK_EQUAL( result, !is_required );
+    }
+    converter.settings.require_lens_correction = false;
+    converter.settings.WB_method               = Settings::WBMethod::Metadata;
+    converter.settings.matrix_method           = Settings::MatrixMethod::Auto;
 
 #if ( RTA_ENABLE_LENSFUN )
     spec["cameraMake"]  = "some camera make";
@@ -2895,6 +3144,40 @@ void test_lens_correction_type()
         rta::util::ImageConverter::Settings::LensCorrectionType::Aberration ) );
 }
 
+/// The correction must be passed to LibRaw if any of the two factors is set.
+void test_chromatic_aberration_being_set()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    const float factors[][2] = {
+        { 1.0f, 1.0f }, { 1.01f, 1.0f }, { 1.0f, 0.99f }, { 1.01f, 0.99f }
+    };
+
+    for ( const auto &factor: factors )
+    {
+        ImageConverter converter;
+        converter.settings.matrix_method =
+            ImageConverter::Settings::MatrixMethod::Metadata;
+        converter.settings.chromatic_aberration[0] = factor[0];
+        converter.settings.chromatic_aberration[1] = factor[1];
+
+        OIIO::ImageSpec      spec;
+        OIIO::ParamValueList options;
+        OIIO_CHECK_ASSERT( converter.configure( spec, options ) );
+
+        const auto aber = options.find(
+            "raw:aber", OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 2 ) );
+        bool is_set   = aber != options.end();
+        bool expected = factor[0] != 1.0f || factor[1] != 1.0f;
+        OIIO_CHECK_EQUAL( is_set, expected );
+        if ( is_set )
+        {
+            OIIO_CHECK_EQUAL( aber->get_float_indexed( 0 ), factor[0] );
+            OIIO_CHECK_EQUAL( aber->get_float_indexed( 1 ), factor[1] );
+        }
+    }
+}
+
 /// Illuminant white balance solves three RGB multipliers and passes four
 /// values to LibRaw, repeating the first green.
 void test_illuminant_wb_sets_raw_user_mul()
@@ -2983,6 +3266,84 @@ void test_illuminant_wb_without_solved_multipliers_skips_user_mul()
         options.end() );
 }
 
+/// The DNG metadata matrix must be available with every white balancing
+/// method, including the ones which don't provide 4 multipliers.
+void test_DNG_metadata_matrix_with_all_wb_methods()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    TestFixture fixture;
+    auto       &test_dir =
+        fixture.with_camera( "Blackmagic", "Cinema Camera" ).build();
+
+    // OpenImageIO 2.x does not provide the DNG attributes, so set them here to
+    // be able to run this test with all versions.
+    const float cam_mul[4]      = { 1.58983f, 1.0f, 1.26518f, 0.0f };
+    const float color_matrix1[] = { 1.31197f, -0.49679f, 0.01156f, -0.41723f,
+                                    1.44237f, 0.04528f,  0.06723f, 0.2171f,
+                                    0.72651f, 0.0f,      0.0f,     0.0f };
+    const float color_matrix2[] = { 1.00885f, -0.27351f, -0.08258f, -0.48997f,
+                                    1.34441f, 0.11174f,  -0.06406f, 0.32997f,
+                                    0.53917f, 0.0f,      0.0f,      0.0f };
+    const float calibration[16] = { 1, 0, 0, 0, 0, 1, 0, 0,
+                                    0, 0, 1, 0, 0, 0, 0, 0 };
+    const auto  float4          = OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 4 );
+    const auto  float12         = OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 12 );
+    const auto  float16         = OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 16 );
+
+    auto spec = ImageSpecBuilder()
+                    .camera( "Blackmagic", "Cinema Camera" )
+                    .raw_pre_mul( cam_mul, 4 )
+                    .build();
+    spec.attribute( "raw:cam_mul", float4, cam_mul );
+    spec.attribute( "raw:dng:version", 16908288 );
+    spec.attribute( "raw:dng:baseline_exposure", 2.4f );
+    spec.attribute( "raw:dng:calibration_illuminant1", 17 );
+    spec.attribute( "raw:dng:calibration_illuminant2", 21 );
+    spec.attribute( "raw:dng:color_matrix1", float12, color_matrix1 );
+    spec.attribute( "raw:dng:color_matrix2", float12, color_matrix2 );
+    spec.attribute( "raw:dng:camera_calibration1", float16, calibration );
+    spec.attribute( "raw:dng:camera_calibration2", float16, calibration );
+
+    // White-balanced greys must stay neutral.
+    auto check_matrix = []( const ImageConverter &converter ) {
+        const auto &matrix = converter.get_transform_matrix();
+        OIIO_CHECK_EQUAL( matrix.size(), 3 );
+        double grey[3];
+        for ( size_t i = 0; i < 3; i++ )
+            grey[i] = matrix[i][0] + matrix[i][1] + matrix[i][2];
+        OIIO_CHECK_ASSERT( grey[1] > 0.0 );
+        OIIO_CHECK_EQUAL_THRESH( grey[0] / grey[1], 1.0, 1e-4 );
+        OIIO_CHECK_EQUAL_THRESH( grey[2] / grey[1], 1.0, 1e-4 );
+    };
+
+    for ( const std::string wb_method:
+          { "metadata", "illuminant", "box", "custom" } )
+    {
+        ImageConverter converter;
+        converter.settings = SettingsBuilder()
+                                 .database( test_dir.get_database_path() )
+                                 .wb_method( wb_method )
+                                 .illuminant( "D55" )
+                                 .build();
+        converter.settings.matrix_method =
+            ImageConverter::Settings::MatrixMethod::Metadata;
+        converter.settings.custom_camera_make  = "Blackmagic";
+        converter.settings.custom_camera_model = "Cinema Camera";
+        converter.settings.disable_exiftool    = true;
+
+        OIIO::ParamValueList spec_options;
+        OIIO_CHECK_ASSERT( converter.configure( spec, spec_options ) );
+        check_matrix( converter );
+
+        // The same with the attributes coming from an image file.
+        OIIO::ParamValueList file_options;
+        OIIO_CHECK_ASSERT( converter.configure( dng_test_file, file_options ) );
+        if ( OIIO::openimageio_version() >= 30000 )
+            check_matrix( converter );
+    }
+}
+
 void test_metadata_wb_being_set()
 {
     // Set the WB multipliers in the image spec, as if they came from an
@@ -3008,6 +3369,38 @@ void test_metadata_wb_being_set()
     OIIO_CHECK_EQUAL_THRESH( wb_multipliers[3], 1.2f, 1e-5 );
 }
 
+/// The multipliers of one image must not be used for the next one.
+void test_wb_is_reset_between_images()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    float           wb[4] = { 3.0f, 1.0f, 1.2f, 1.0f };
+    OIIO::ImageSpec spec_with_wb;
+    spec_with_wb.attribute(
+        "raw:cam_mul", OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 4 ), wb );
+    OIIO::ImageSpec spec_without_wb;
+
+    ImageConverter converter;
+    converter.settings.matrix_method =
+        ImageConverter::Settings::MatrixMethod::Metadata;
+
+    OIIO::ParamValueList hints1;
+    OIIO_CHECK_ASSERT( converter.configure( spec_with_wb, hints1 ) );
+    OIIO_CHECK_EQUAL( converter.get_WB_multipliers().size(), 4 );
+
+    // No multipliers in the file.
+    OIIO::ParamValueList hints2;
+    OIIO_CHECK_ASSERT( converter.configure( spec_without_wb, hints2 ) );
+    OIIO_CHECK_EQUAL( converter.get_WB_multipliers().size(), 0 );
+
+    // The multipliers are present, but not used.
+    OIIO_CHECK_ASSERT( converter.configure( spec_with_wb, hints1 ) );
+    converter.settings.WB_method = ImageConverter::Settings::WBMethod::Box;
+    OIIO::ParamValueList hints3;
+    OIIO_CHECK_ASSERT( converter.configure( spec_with_wb, hints3 ) );
+    OIIO_CHECK_EQUAL( converter.get_WB_multipliers().size(), 0 );
+}
+
 void test_custom_wb_being_set()
 {
     rta::util::ImageConverter converter;
@@ -3029,6 +3422,45 @@ void test_custom_wb_being_set()
     OIIO_CHECK_EQUAL_THRESH( wb_multipliers[1], 1.0f, 1e-5 );
     OIIO_CHECK_EQUAL_THRESH( wb_multipliers[2], 1.5f, 1e-5 );
     OIIO_CHECK_EQUAL_THRESH( wb_multipliers[3], 1.2f, 1e-5 );
+}
+
+/// LibRaw only uses the ratio of the multipliers, so scaling all of them must
+/// not change the DNG matrix, and with it the exposure.
+void test_DNG_metadata_matrix_ignores_wb_scale()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    // The smallest multiplier is green in the first set, and red in the second.
+    const float multipliers[2][4] = { { 2.0f, 1.0f, 1.5f, 1.0f },
+                                      { 0.8f, 1.0f, 2.5f, 1.0f } };
+
+    for ( const auto &set: multipliers )
+    {
+        std::vector<std::vector<double>> expected;
+        for ( float scale: { 1.0f, 2.0f, 0.5f } )
+        {
+            ImageConverter converter;
+            converter.settings.WB_method =
+                ImageConverter::Settings::WBMethod::Custom;
+            converter.settings.matrix_method =
+                ImageConverter::Settings::MatrixMethod::Metadata;
+            converter.settings.disable_exiftool = true;
+            for ( size_t i = 0; i < 4; i++ )
+                converter.settings.custom_WB[i] = set[i] * scale;
+
+            OIIO::ParamValueList options;
+            OIIO_CHECK_ASSERT( converter.configure( dng_test_file, options ) );
+
+            const auto &matrix = converter.get_transform_matrix();
+            OIIO_CHECK_EQUAL( matrix.size(), 3 );
+            if ( expected.empty() )
+                expected = matrix;
+            for ( size_t i = 0; i < 3; i++ )
+                for ( size_t j = 0; j < 3; j++ )
+                    OIIO_CHECK_EQUAL_THRESH(
+                        matrix[i][j], expected[i][j], 1e-5 );
+        }
+    }
 }
 
 void test_save_image_compression_warning()
@@ -3105,6 +3537,70 @@ void test_load_image_types()
         {
             OIIO_ASSERT( !result );
         }
+    }
+}
+
+/// The white balance multipliers must be present in the output file, both for
+/// the methods which provide 3 values, and the ones which provide 4.
+void test_applied_white_balance_is_saved()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    if ( OIIO::openimageio_version() < 30000 )
+        return;
+
+    TestDirectory test_dir;
+    TestFixture   fixture;
+    auto         &database_dir =
+        fixture.with_camera( "Blackmagic", "Cinema Camera" ).build();
+
+    for ( const std::string wb_method: { "custom", "illuminant" } )
+    {
+        ImageConverter converter;
+        converter.settings = SettingsBuilder()
+                                 .database( database_dir.get_database_path() )
+                                 .wb_method( wb_method )
+                                 .illuminant( "D55" )
+                                 .mat_method( "custom" )
+                                 .build();
+        converter.settings.custom_WB[0]               = 2.0f;
+        converter.settings.custom_WB[2]               = 1.5f;
+        converter.settings.custom_camera_make         = "Blackmagic";
+        converter.settings.custom_camera_model        = "Cinema Camera";
+        converter.settings.disable_exiftool           = true;
+        converter.settings.keep_diagnostic_attributes = true;
+
+        std::string path = ( std::filesystem::path( test_dir.path() ) /
+                             ( wb_method + ".exr" ) )
+                               .string();
+
+        OIIO::ParamValueList options;
+        OIIO::ImageBuf       buffer;
+        OIIO_CHECK_ASSERT( converter.configure( dng_test_file, options ) );
+        OIIO_CHECK_ASSERT(
+            converter.load_image( dng_test_file, options, buffer ) );
+        OIIO_CHECK_ASSERT( converter.save_image( path, buffer ) );
+
+        const auto &expected = converter.get_WB_multipliers();
+        OIIO_CHECK_EQUAL( expected.size(), wb_method == "custom" ? 4 : 3 );
+
+        auto input = OIIO::ImageInput::open( path );
+        OIIO_CHECK_ASSERT( input );
+        const auto attribute =
+            input->spec().find_attribute( "rta:AppliedWhiteBalance" );
+        OIIO_CHECK_ASSERT( attribute != nullptr );
+        if ( attribute != nullptr )
+        {
+            OIIO_CHECK_EQUAL(
+                attribute->type().basetype, OIIO::TypeDesc::FLOAT );
+            OIIO_CHECK_EQUAL( attribute->type().basevalues(), expected.size() );
+            const float *values =
+                static_cast<const float *>( attribute->data() );
+            for ( size_t i = 0; i < expected.size(); i++ )
+                OIIO_CHECK_EQUAL_THRESH(
+                    values[i], static_cast<float>( expected[i] ), 1e-5f );
+        }
+        input->close();
     }
 }
 
@@ -3494,6 +3990,7 @@ int main( int, char ** )
         test_fix_metadata_source_missing();
 
         test_fetch_missing_metadata();
+        test_configure_without_camera_name_and_exiftool();
 
         test_combine_make_model();
         test_empty_aliases();
@@ -3501,6 +3998,7 @@ int main( int, char ** )
         test_get_supported_cameras( false );
         test_get_supported_cameras( true );
         test_find_camera_alias();
+        test_find_camera_skips_invalid_files();
 
         // Tests for parse_parameters
         test_parse_parameters_list_formats();
@@ -3538,6 +4036,7 @@ int main( int, char ** )
         test_idt_verbosity_level_3();
         test_auto_detect_illuminant_from_raw_metadata();
         test_auto_detect_illuminant_with_normalization();
+        test_auto_detect_illuminant_round_trip();
         test_idt_curvefit_failure_returns_false();
 
         test_spectral_conversion_builtin_illuminant_success();
@@ -3552,6 +4051,7 @@ int main( int, char ** )
 
         test_rawtoaces_spectral_mode_complete_success_with_default_illuminant_warning();
         test_illuminant_ignored_with_metadata_wb();
+        test_illuminant_setting_has_no_effect_with_metadata_wb();
 
         // Tests for last_error_message functionality
         test_last_error_message_empty_filename();
@@ -3575,17 +4075,22 @@ int main( int, char ** )
 
         test_illuminant_wb_sets_raw_user_mul();
         test_illuminant_wb_without_solved_multipliers_skips_user_mul();
+        test_DNG_metadata_matrix_with_all_wb_methods();
         test_metadata_wb_being_set();
+        test_wb_is_reset_between_images();
         test_custom_wb_being_set();
+        test_DNG_metadata_matrix_ignores_wb_scale();
 
         // Tests for lens correction types
         test_lens_correction_type();
+        test_chromatic_aberration_being_set();
 
         // Test compression warning.
         test_save_image_compression_warning();
         test_save_image_type_warning();
 
         test_load_image_types();
+        test_applied_white_balance_is_saved();
 
         test_timing_wrapper();
         test_apply_matrix_twice();

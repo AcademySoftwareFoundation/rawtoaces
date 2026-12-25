@@ -476,13 +476,12 @@ bool prepare_transform_spectral(
                 ( tmp_wb_multipliers[1] + tmp_wb_multipliers[3] ) / 2.0;
         tmp_wb_multipliers.resize( 3 );
 
-        // Normalize white balance multipliers
-        double min_val = *std::min_element(
-            tmp_wb_multipliers.begin(), tmp_wb_multipliers.end() );
-
-        if ( min_val > 0 && min_val != 1 )
+        // Normalize white balance multipliers to the green channel, to match
+        // the multipliers the solver calculates for each known illuminant.
+        const double green = tmp_wb_multipliers[1];
+        if ( green > 0 && green != 1 )
             for ( int i = 0; i < 3; i++ )
-                tmp_wb_multipliers[i] /= min_val;
+                tmp_wb_multipliers[i] /= green;
 
         success = fetch_illuminant_from_multipliers(
             camera_identifier.make,
@@ -569,12 +568,13 @@ bool prepare_transform_DNG(
         image_spec.get_float_attribute( "raw:dng:baseline_exposure" ) );
 
     // Step 2: Extract neutral RGB values from camera multipliers
-    if ( wb_multipliers.size() == 4 )
+    // Spectral white balancing provides 3 values, the other methods provide 4.
+    if ( wb_multipliers.size() == 3 || wb_multipliers.size() == 4 )
     {
         double r  = wb_multipliers[0];
         double g  = wb_multipliers[1];
         double b  = wb_multipliers[2];
-        double g2 = wb_multipliers[3];
+        double g2 = wb_multipliers.size() == 4 ? wb_multipliers[3] : 0.0;
 
         if ( std::abs( g2 ) > 1e-9 )
         {
@@ -593,6 +593,17 @@ bool prepare_transform_DNG(
     else
     {
         metadata.neutral_RGB.resize( 0 );
+    }
+
+    // The neutral is used to undo the white balancing applied by LibRaw, which
+    // scales the multipliers so that the smallest one is 1. Do the same here,
+    // so that only the ratio of the multipliers affects the result.
+    if ( !metadata.neutral_RGB.empty() )
+    {
+        const double max_value = *std::max_element(
+            metadata.neutral_RGB.begin(), metadata.neutral_RGB.end() );
+        for ( auto &value: metadata.neutral_RGB )
+            value /= max_value;
     }
 
     // Step 3: Extract calibration data for two illuminants
@@ -1069,8 +1080,8 @@ void ImageConverter::init_parser( OIIO::ArgParse &arg_parser )
     arg_parser.arg( "--flip" )
         .help(
             "If not -1, override the orientation specified in the metadata. "
-            "1..8 correspond to EXIF orientation codes "
-            "(0 = none, 3 = 180 deg, 6 = 90 deg CCW, 8 = 90 deg CW.)" )
+            "Uses the LibRaw codes, which are different from EXIF: "
+            "0 = none, 3 = 180 deg, 5 = 90 deg CCW, 6 = 90 deg CW." )
         .metavar( "VAL" )
         .defaultval( -1 )
         .action( OIIO::ArgParse::store<int>() );
@@ -1220,12 +1231,11 @@ bool ImageConverter::parse_parameters( const OIIO::ArgParse &arg_parser )
     }
     else
     {
-        std::cerr
-            << std::endl
-            << "Unsupported white balancing method: '" << WB_method << "'. "
-            << "The following methods are supported: metadata, illuminant, box, custom."
-            << std::endl;
-
+        status = Status::ConfigurationError;
+        last_error_message =
+            "Unsupported white balancing method: '" + WB_method +
+            "'. The following methods are supported: metadata, illuminant, "
+            "box, custom.";
         return false;
     }
 
@@ -1253,12 +1263,11 @@ bool ImageConverter::parse_parameters( const OIIO::ArgParse &arg_parser )
     }
     else
     {
-        std::cerr
-            << std::endl
-            << "Unsupported matrix method: '" << matrix_method << "'. "
-            << "The following methods are supported: spectral, metadata, Adobe, custom."
-            << std::endl;
-
+        status = Status::ConfigurationError;
+        last_error_message =
+            "Unsupported matrix method: '" + matrix_method +
+            "'. The following methods are supported: auto, spectral, "
+            "metadata, Adobe, custom.";
         return false;
     }
 
@@ -1364,11 +1373,10 @@ bool ImageConverter::parse_parameters( const OIIO::ArgParse &arg_parser )
     }
     else
     {
-        std::cerr << std::endl
-                  << "Unsupported cropping mode: '" << crop_mode << "'. "
-                  << "The following modes are supported: off, soft, hard."
-                  << std::endl;
-
+        status = Status::ConfigurationError;
+        last_error_message =
+            "Unsupported cropping mode: '" + crop_mode +
+            "'. The following modes are supported: off, soft, hard.";
         return false;
     }
 
@@ -1381,19 +1389,18 @@ bool ImageConverter::parse_parameters( const OIIO::ArgParse &arg_parser )
                 static_cast<float>( chromatic_aberration[i] );
     }
 
-    auto demosaic_algorithm = arg_parser["demosaic"].get();
+    std::string demosaic_algorithm = arg_parser["demosaic"].get();
     static std::set<std::string> demosaic_algorithms = { "linear", "VNG", "PPG",
                                                          "AHD",    "DCB", "DHT",
                                                          "AAHD" };
 
     if ( demosaic_algorithms.count( demosaic_algorithm ) != 1 )
     {
-        std::cerr << std::endl
-                  << "Unsupported demosaicing algorithm: '"
-                  << demosaic_algorithm << "'. "
-                  << "The following algorithms are supported: "
-                  << OIIO::Strutil::join( demosaic_algorithms, ", " ) << "."
-                  << std::endl;
+        status = Status::ConfigurationError;
+        last_error_message =
+            "Unsupported demosaicing algorithm: '" + demosaic_algorithm +
+            "'. The following algorithms are supported: " +
+            OIIO::Strutil::join( demosaic_algorithms, ", " ) + ".";
         return false;
     }
     else
@@ -1466,8 +1473,9 @@ bool ImageConverter::parse_parameters( const OIIO::ArgParse &arg_parser )
                     Settings::LensCorrectionType::Vignetting;
                 break;
             default:
-                std::cerr << "Unknown lens correction mode '" << c << "'."
-                          << std::endl;
+                status = Status::ConfigurationError;
+                last_error_message =
+                    std::string( "Unknown lens correction mode '" ) + c + "'.";
                 return false;
         }
     }
@@ -1651,10 +1659,23 @@ bool fetch_missing_metadata(
     std::set<std::string> required_keys_to_check;
     std::set<std::string> optional_keys_to_check;
 
+    // The camera name is only needed to look up spectral or lens data. The auto
+    // matrix method does not require it, as it falls back to the metadata method
+    // for unknown cameras.
+    bool is_camera_required =
+        settings.WB_method == ImageConverter::Settings::WBMethod::Illuminant ||
+        settings.matrix_method ==
+            ImageConverter::Settings::MatrixMethod::Spectral ||
+        ( settings.require_lens_correction &&
+          settings.lens_correction_types !=
+              ImageConverter::Settings::LensCorrectionType::None );
+    std::set<std::string> &camera_keys_to_check =
+        is_camera_required ? required_keys_to_check : optional_keys_to_check;
+
     if ( settings.custom_camera_make.empty() )
-        required_keys_to_check.insert( "cameraMake" );
+        camera_keys_to_check.insert( "cameraMake" );
     if ( settings.custom_camera_model.empty() )
-        required_keys_to_check.insert( "cameraModel" );
+        camera_keys_to_check.insert( "cameraModel" );
 
 #if ( RTA_ENABLE_LENSFUN )
     if ( settings.lens_correction_types !=
@@ -1974,12 +1995,19 @@ bool ImageConverter::configure(
     }
 
     fix_metadata( image_spec );
+    std::string fetch_error_message;
     result = fetch_missing_metadata(
-        input_filename, settings, image_spec, last_error_message );
+        input_filename, settings, image_spec, fetch_error_message );
     if ( !result )
     {
-        status = Status::ConfigurationError;
+        status             = Status::ConfigurationError;
+        last_error_message = fetch_error_message;
         return false;
+    }
+    if ( !fetch_error_message.empty() )
+    {
+        std::cerr << "Warning: Failed to fetch the metadata missing in the "
+                  << "file. " << fetch_error_message << std::endl;
     }
 
     // Delegate to the ImageSpec overload, which is responsible for
@@ -2003,6 +2031,10 @@ bool ImageConverter::configure(
 bool ImageConverter::configure(
     const OIIO::ImageSpec &image_spec, OIIO::ParamValueList &options )
 {
+    // Do not carry the multipliers over from the previous image. They are only
+    // set below if known for this one.
+    _wb_multipliers.clear();
+
     options["raw:use_camera_wb"] = 0;
     options["raw:use_auto_wb"]   = 0;
 
@@ -2025,7 +2057,7 @@ bool ImageConverter::configure(
             settings.crop_box );
     }
 
-    if ( settings.chromatic_aberration[0] != 1.0f &&
+    if ( settings.chromatic_aberration[0] != 1.0f ||
          settings.chromatic_aberration[1] != 1.0f )
     {
         options.attribute(
@@ -2204,11 +2236,18 @@ bool ImageConverter::configure(
 
     if ( is_spectral_white_balance || is_spectral_matrix )
     {
+        // The illuminant setting only applies to the illuminant white balancing
+        // method. The other methods find the illuminant which matches the white
+        // balancing multipliers.
+        Settings spectral_settings = settings;
+        if ( !is_spectral_white_balance )
+            spectral_settings.illuminant.clear();
+
         std::string found_illuminant;
         std::string error_msg;
         if ( !prepare_transform_spectral(
                  image_spec,
-                 settings,
+                 spectral_settings,
                  _wb_multipliers,
                  _transform_matrix,
                  found_illuminant,
@@ -2525,8 +2564,11 @@ bool ImageConverter::load_image(
         mults[2] = (float)_wb_multipliers[2];
         mults[3] = (float)_wb_multipliers[3];
 
+        // The OpenEXR writer skips 4-component vectors, so use an array.
         buffer.specmod().attribute(
-            attributes::AppliedWhiteBalance, OIIO::TypeVector4, mults );
+            attributes::AppliedWhiteBalance,
+            OIIO::TypeDesc( OIIO::TypeDesc::FLOAT, 4 ),
+            mults );
     }
 
     std::string found_illuminant =

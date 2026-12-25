@@ -28,12 +28,15 @@ TransformSolver::TransformSolver()
 /// The function converts a correlated color temperature to CIE 1931 chromaticity coordinates
 /// using empirical formulas for different temperature ranges.
 ///
-/// @param cct The correlated color temperature in Kelvin
+/// @param cct The correlated color temperature in Kelvin, from 4000 to 25000
 /// @return A vector containing [x, y] chromaticity coordinates
 std::vector<double> CCT_to_xy( const double &cct )
 {
     double x;
-    if ( cct >= 4002.15 && cct <= 7003.77 )
+    // The formula changes at the nominal 7000K, which is 7003.77K after the
+    // revision of the radiation constant c2. The lower end is not checked here,
+    // as the first formula is the one to use from 4000K up.
+    if ( cct <= 7003.77 )
     {
         x =
             ( 0.244063 + 99.11 / cct +
@@ -175,6 +178,11 @@ SpectralSolver::SpectralSolver(
     const std::vector<std::string> &search_directories )
     : _search_directories( search_directories ), _wb_multipliers( 3, 1.0 )
 {}
+
+const std::vector<std::string> &SpectralSolver::get_search_directories() const
+{
+    return _search_directories;
+}
 
 /// Scale the illuminant (Light Source) to camera sensitivity data using the green channel.
 /// This function normalizes the illuminant spectral data by scaling it based on the camera's
@@ -448,7 +456,16 @@ bool SpectralSolver::find_camera(
 
     for ( const auto &camera_file: camera_files )
     {
-        camera.load( camera_file );
+        std::string error_message;
+        if ( !camera.load( camera_file, true, &error_message ) )
+        {
+            // The object may be partially filled at this point.
+            camera = SpectralData();
+            if ( verbosity > 0 )
+                std::cerr << "Warning: Skipping the camera data file. "
+                          << error_message << std::endl;
+            continue;
+        }
 
         if ( is_not_equal_insensitive( camera.manufacturer, dst_make ) )
             continue;
@@ -901,8 +918,10 @@ double robertson_length(
 
 /// Convert EXIF light source tag to correlated color temperature.
 /// This function maps EXIF light source tags to their corresponding color temperatures
-/// in Kelvin. It handles both standard EXIF values (0-22) and extended values (≥32768).
+/// in Kelvin. It handles both standard EXIF values (0-24) and extended values (≥32768).
 /// Extended values are converted by subtracting 32768 from the tag value.
+/// Fluorescent lights are defined as a range of temperatures, the middle of the
+/// range is used, same as in the DNG SDK.
 ///
 /// @param tag EXIF light source tag value
 /// @return Correlated color temperature in Kelvin
@@ -914,9 +933,11 @@ double light_source_to_color_temp( const unsigned short tag )
         return ( static_cast<double>( tag ) ) - 32768.0;
 
     uint16_t exif_light_source_temperature_map[][2] = {
-        { 0, 5500 },  { 1, 5500 },  { 2, 3500 },  { 3, 3400 },
-        { 10, 5550 }, { 17, 2856 }, { 18, 4874 }, { 19, 6774 },
-        { 20, 5500 }, { 21, 6500 }, { 22, 7500 }
+        { 0, 5500 },  { 1, 5500 },  { 2, 3500 },  { 3, 3400 },  { 4, 5500 },
+        { 9, 5500 },  { 10, 5550 }, { 11, 7500 }, { 12, 6400 }, { 13, 5050 },
+        { 14, 4150 }, { 15, 3525 }, { 16, 2925 }, { 17, 2856 }, { 18, 4874 },
+        { 19, 6774 }, { 20, 5500 }, { 21, 6500 }, { 22, 7500 }, { 23, 5000 },
+        { 24, 3200 }
     };
 
     for ( int i = 0; i < countSize( exif_light_source_temperature_map ); i++ )
@@ -1522,11 +1543,35 @@ static bool calculate_DNG_IDT_matrix(
             // The camera_to_XYZ_matrix expects camera raw values, but the
             // pixels we get from libraw are white-balanced. Undo the
             // white-balancing as the first step.
+            std::vector<double> neutral_RGB = metadata.neutral_RGB;
+            if ( neutral_RGB.empty() )
+            {
+                // The white balance is not known upfront, for example when
+                // LibRaw derives it from the pixels. White-balanced greys are
+                // still equal in all channels, so use the camera response to
+                // the white point, which keeps them neutral in the output.
+                std::vector<std::vector<double>> XYZ_to_camera_matrix;
+                if ( !math::inverse(
+                         camera_to_XYZ_matrix, XYZ_to_camera_matrix ) )
+                {
+                    error_message = "Camera-to-XYZ matrix is not invertible.";
+                    out_matrix.resize( 0 );
+                    return false;
+                }
+
+                neutral_RGB = math::product(
+                    XYZ_to_camera_matrix, camera_XYZ_white_point );
+                double max_value =
+                    *std::max_element( neutral_RGB.begin(), neutral_RGB.end() );
+                for ( auto &value: neutral_RGB )
+                    value /= max_value;
+            }
+
             std::vector<std::vector<double>> result(
                 3, std::vector<double>( 3 ) );
-            result[0][0] = metadata.neutral_RGB[0];
-            result[1][1] = metadata.neutral_RGB[1];
-            result[2][2] = metadata.neutral_RGB[2];
+            result[0][0] = neutral_RGB[0];
+            result[1][1] = neutral_RGB[1];
+            result[2][2] = neutral_RGB[2];
 
             result = math::product( camera_to_XYZ_matrix, result );
             result = math::product( CAT_matrix, result );

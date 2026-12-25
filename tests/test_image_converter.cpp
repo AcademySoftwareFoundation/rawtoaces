@@ -2083,6 +2083,60 @@ void test_auto_detect_illuminant_with_normalization()
         { "Found illuminant: 'd55'." } );
 }
 
+/// Tests that auto-detection finds the illuminant the multipliers were
+/// calculated for, including the warm ones, where red is the smallest.
+void test_auto_detect_illuminant_round_trip()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    TestFixture fixture;
+    auto       &test_dir =
+        fixture.with_camera( "Blackmagic", "Cinema Camera" ).build();
+    auto image_spec =
+        ImageSpecBuilder().camera( "Blackmagic", "Cinema Camera" ).build();
+
+    bool has_small_red = false;
+    for ( const std::string illuminant:
+          { "1500k", "2000k", "2500k", "3000k", "3500k", "d55", "d65" } )
+    {
+        std::vector<double>              multipliers;
+        std::vector<std::vector<double>> matrix;
+        std::string                      found_illuminant;
+        std::string                      error_message;
+
+        // Calculate the multipliers for a known illuminant.
+        auto settings = SettingsBuilder()
+                            .database( test_dir.get_database_path() )
+                            .illuminant( illuminant )
+                            .verbosity( 0 )
+                            .build();
+        settings.disable_cache = true;
+        OIIO_CHECK_ASSERT( prepare_transform_spectral(
+            image_spec,
+            settings,
+            multipliers,
+            matrix,
+            found_illuminant,
+            error_message ) );
+        OIIO_CHECK_EQUAL( multipliers.size(), 3 );
+        has_small_red |= multipliers[0] < multipliers[1];
+
+        // Find the illuminant from the multipliers.
+        multipliers.push_back( multipliers[1] );
+        settings.illuminant.clear();
+        OIIO_CHECK_ASSERT( prepare_transform_spectral(
+            image_spec,
+            settings,
+            multipliers,
+            matrix,
+            found_illuminant,
+            error_message ) );
+        OIIO_CHECK_EQUAL( found_illuminant, illuminant );
+    }
+    // Make sure the case in question is covered.
+    OIIO_CHECK_ASSERT( has_small_red );
+}
+
 /// Tests that prepare_transform_spectral fails when IDT matrix calculation fails
 void test_prepare_transform_spectral_idt_calculation_fail()
 {
@@ -3662,6 +3716,7 @@ int main( int, char ** )
         test_idt_verbosity_level_3();
         test_auto_detect_illuminant_from_raw_metadata();
         test_auto_detect_illuminant_with_normalization();
+        test_auto_detect_illuminant_round_trip();
         test_idt_curvefit_failure_returns_false();
 
         test_spectral_conversion_builtin_illuminant_success();

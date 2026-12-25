@@ -476,13 +476,12 @@ bool prepare_transform_spectral(
                 ( tmp_wb_multipliers[1] + tmp_wb_multipliers[3] ) / 2.0;
         tmp_wb_multipliers.resize( 3 );
 
-        // Normalize white balance multipliers
-        double min_val = *std::min_element(
-            tmp_wb_multipliers.begin(), tmp_wb_multipliers.end() );
-
-        if ( min_val > 0 && min_val != 1 )
+        // Normalize white balance multipliers to the green channel, to match
+        // the multipliers the solver calculates for each known illuminant.
+        const double green = tmp_wb_multipliers[1];
+        if ( green > 0 && green != 1 )
             for ( int i = 0; i < 3; i++ )
-                tmp_wb_multipliers[i] /= min_val;
+                tmp_wb_multipliers[i] /= green;
 
         success = fetch_illuminant_from_multipliers(
             camera_identifier.make,

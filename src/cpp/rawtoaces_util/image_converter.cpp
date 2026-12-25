@@ -1231,12 +1231,11 @@ bool ImageConverter::parse_parameters( const OIIO::ArgParse &arg_parser )
     }
     else
     {
-        std::cerr
-            << std::endl
-            << "Unsupported white balancing method: '" << WB_method << "'. "
-            << "The following methods are supported: metadata, illuminant, box, custom."
-            << std::endl;
-
+        status = Status::ConfigurationError;
+        last_error_message =
+            "Unsupported white balancing method: '" + WB_method +
+            "'. The following methods are supported: metadata, illuminant, "
+            "box, custom.";
         return false;
     }
 
@@ -1264,12 +1263,11 @@ bool ImageConverter::parse_parameters( const OIIO::ArgParse &arg_parser )
     }
     else
     {
-        std::cerr
-            << std::endl
-            << "Unsupported matrix method: '" << matrix_method << "'. "
-            << "The following methods are supported: spectral, metadata, Adobe, custom."
-            << std::endl;
-
+        status = Status::ConfigurationError;
+        last_error_message =
+            "Unsupported matrix method: '" + matrix_method +
+            "'. The following methods are supported: auto, spectral, "
+            "metadata, Adobe, custom.";
         return false;
     }
 
@@ -1375,11 +1373,10 @@ bool ImageConverter::parse_parameters( const OIIO::ArgParse &arg_parser )
     }
     else
     {
-        std::cerr << std::endl
-                  << "Unsupported cropping mode: '" << crop_mode << "'. "
-                  << "The following modes are supported: off, soft, hard."
-                  << std::endl;
-
+        status = Status::ConfigurationError;
+        last_error_message =
+            "Unsupported cropping mode: '" + crop_mode +
+            "'. The following modes are supported: off, soft, hard.";
         return false;
     }
 
@@ -1392,19 +1389,18 @@ bool ImageConverter::parse_parameters( const OIIO::ArgParse &arg_parser )
                 static_cast<float>( chromatic_aberration[i] );
     }
 
-    auto demosaic_algorithm = arg_parser["demosaic"].get();
+    std::string demosaic_algorithm = arg_parser["demosaic"].get();
     static std::set<std::string> demosaic_algorithms = { "linear", "VNG", "PPG",
                                                          "AHD",    "DCB", "DHT",
                                                          "AAHD" };
 
     if ( demosaic_algorithms.count( demosaic_algorithm ) != 1 )
     {
-        std::cerr << std::endl
-                  << "Unsupported demosaicing algorithm: '"
-                  << demosaic_algorithm << "'. "
-                  << "The following algorithms are supported: "
-                  << OIIO::Strutil::join( demosaic_algorithms, ", " ) << "."
-                  << std::endl;
+        status = Status::ConfigurationError;
+        last_error_message =
+            "Unsupported demosaicing algorithm: '" + demosaic_algorithm +
+            "'. The following algorithms are supported: " +
+            OIIO::Strutil::join( demosaic_algorithms, ", " ) + ".";
         return false;
     }
     else
@@ -1477,8 +1473,9 @@ bool ImageConverter::parse_parameters( const OIIO::ArgParse &arg_parser )
                     Settings::LensCorrectionType::Vignetting;
                 break;
             default:
-                std::cerr << "Unknown lens correction mode '" << c << "'."
-                          << std::endl;
+                status = Status::ConfigurationError;
+                last_error_message =
+                    std::string( "Unknown lens correction mode '" ) + c + "'.";
                 return false;
         }
     }

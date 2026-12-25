@@ -1063,7 +1063,8 @@ void check_parse_parameters_lens_correction(
     }
     else
     {
-        ASSERT_CONTAINS( output, "Unknown lens correction mode '" );
+        ASSERT_CONTAINS(
+            converter.last_error_message, "Unknown lens correction mode '" );
     }
 }
 
@@ -2553,16 +2554,25 @@ void test_main_parse_parameters_failure()
     std::cout << std::endl
               << "test_main_parse_parameters_failure()" << std::endl;
 
-    // Test with invalid white balance method
-    auto args = CommandBuilder().wb_method( "invalid_method" ).build();
+    const std::map<std::string, std::string> tests = {
+        { "--wb-method",
+          "Error: Unsupported white balancing method: 'invalid'. The following methods are supported: metadata, illuminant, box, custom." },
+        { "--mat-method",
+          "Error: Unsupported matrix method: 'invalid'. The following methods are supported: auto, spectral, metadata, Adobe, custom." },
+        { "--crop-mode",
+          "Error: Unsupported cropping mode: 'invalid'. The following modes are supported: off, soft, hard." },
+        { "--demosaic",
+          "Error: Unsupported demosaicing algorithm: 'invalid'. The following algorithms are supported: " }
+    };
 
-    // This should fail with exit code 1 due to parse_parameters failure
-    std::string output = run_rawtoaces_command( args, true );
+    for ( const auto &[option, expected]: tests )
+    {
+        auto args = CommandBuilder().arg( option ).arg( "invalid" ).build();
 
-    // Assert on expected error message
-    ASSERT_CONTAINS(
-        output,
-        "Unsupported white balancing method: 'invalid_method'. The following methods are supported: metadata, illuminant, box, custom." );
+        // This should fail with exit code 1 due to parse_parameters failure
+        std::string output = run_rawtoaces_command( args, true );
+        ASSERT_CONTAINS( output, expected );
+    }
 }
 
 /// Tests that last_error_message is set when processing empty filename

@@ -584,6 +584,46 @@ void testIDT_GetDNGIDTMatrix()
             OIIO_CHECK_EQUAL_THRESH( result[i][j], matrix[i][j], 1e-5 );
 }
 
+/// Check that the fixed D65 transform is the CAT02 adaptation from D65 to the
+/// ACES white point, so that D65 becomes a neutral with the value of 1.
+void testIDT_XYZD65Solver()
+{
+    std::vector<double> d65_white(
+        rta::core::d65_white_point_XYZ, rta::core::d65_white_point_XYZ + 3 );
+    std::vector<double> ACES_white(
+        rta::core::ACES_white_point_XYZ, rta::core::ACES_white_point_XYZ + 3 );
+
+    // X = x / y and Z = (1 - x - y) / y, for the CIE chromaticity of D65.
+    OIIO_CHECK_EQUAL_THRESH( d65_white[0], 0.31271 / 0.32902, 5e-5 );
+    OIIO_CHECK_EQUAL_THRESH(
+        d65_white[2], ( 1 - 0.31271 - 0.32902 ) / 0.32902, 1e-4 );
+
+    rta::core::XYZD65Solver solver;
+    OIIO_CHECK_ASSERT( solver.calculate_transform() );
+
+    // XYZ to ACES AP0, from SMPTE ST 2065-1.
+    const std::vector<std::vector<double>> XYZ_to_AP0 = {
+        { 1.0498110175, 0.0000000000, -0.0000974845 },
+        { -0.4959030231, 1.3733130458, 0.0982400361 },
+        { 0.0000000000, 0.0000000000, 0.9912520182 }
+    };
+    std::vector<std::vector<double>> expected = rta::core::math::product(
+        XYZ_to_AP0,
+        rta::core::math::calculate_CAT( d65_white, ACES_white, false ) );
+
+    for ( size_t i = 0; i < 3; i++ )
+    {
+        double neutral = 0;
+        for ( size_t j = 0; j < 3; j++ )
+        {
+            OIIO_CHECK_EQUAL_THRESH(
+                solver.transform_matrix[i][j], expected[i][j], 1e-9 );
+            neutral += solver.transform_matrix[i][j] * d65_white[j];
+        }
+        OIIO_CHECK_EQUAL_THRESH( neutral, 1.0, 1e-6 );
+    }
+}
+
 void testIDT_GetDNGTransformMatrix()
 {
     rta::core::Metadata metadata;
@@ -662,6 +702,7 @@ int main( int, char ** )
     testIDT_GetDNGCATMatrix();
     testIDT_GetDNGIDTMatrix();
     testIDT_GetDNGTransformMatrix();
+    testIDT_XYZD65Solver();
     testIDT_calculate_transform_Fail();
 
     return unit_test_failures;

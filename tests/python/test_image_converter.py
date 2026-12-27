@@ -193,30 +193,30 @@ class TestImageConverter:
                     assert abs(transform_matrix[i][j] - v) < 0.0001
         elif len(idt) == 0 and len(cat) == 3:
             assert len(cat[0]) == 3
-            assert abs(cat[0][0] - 1.0097583639200136) < 0.0001
-            assert abs(cat[0][1] - 0.0050178093846550455) < 0.0001
-            assert abs(cat[0][2] - -0.01505838909238814) < 0.0001
+            assert abs(cat[0][0] - 1.0119209497182811) < 0.0001
+            assert abs(cat[0][1] - 0.0079794644379902) < 0.0001
+            assert abs(cat[0][2] - -0.0157360606769458) < 0.0001
             assert len(cat[1]) == 3
-            assert abs(cat[1][0] - 0.0036602813378778347) < 0.0001
-            assert abs(cat[1][1] - 1.0030138169214682) < 0.0001
-            assert abs(cat[1][2] - -0.005980232945639982) < 0.0001
+            assert abs(cat[1][0] - 0.0057506471197669) < 0.0001
+            assert abs(cat[1][1] - 1.0013610754003155) < 0.0001
+            assert abs(cat[1][2] - -0.0062699346713815) < 0.0001
             assert len(cat[2]) == 3
-            assert abs(cat[2][0] - -0.00029980928869024906) < 0.0001
-            assert abs(cat[2][1] - -0.0010516909063249997) < 0.0001
-            assert abs(cat[2][2] - 0.9282027962747658) < 0.0001
+            assert abs(cat[2][0] - -0.0003366396505277) < 0.0001
+            assert abs(cat[2][1] - -0.0010438723124432) < 0.0001
+            assert abs(cat[2][2] - 0.9277747881236468) < 0.0001
             
             assert len(transform_matrix[0]) == 3
-            assert abs(transform_matrix[0][0] - 1.0600554846827632) < 0.0001
-            assert abs(transform_matrix[0][1] - 0.005267854099287872) < 0.0001
-            assert abs(transform_matrix[0][2] - -0.0158989481604843) < 0.0001
+            assert abs(transform_matrix[0][0] - 1.0623257946704630) < 0.0001
+            assert abs(transform_matrix[0][1] - 0.0083770314421220) < 0.0001
+            assert abs(transform_matrix[0][2] - -0.0166103335320390) < 0.0001
             assert len(transform_matrix[1]) == 3
-            assert abs(transform_matrix[1][0] - -0.4957449664311829) < 0.0001
-            assert abs(transform_matrix[1][1] - 1.3748602949001116) < 0.0001
-            assert abs(transform_matrix[1][2] - 0.09044144496691488) < 0.0001
+            assert abs(transform_matrix[1][0] - -0.4939502908835711) < 0.0001
+            assert abs(transform_matrix[1][1] - 1.3711226378123942) < 0.0001
+            assert abs(transform_matrix[1][2] - 0.0903376056587974) < 0.0001
             assert len(transform_matrix[2]) == 3
-            assert abs(transform_matrix[2][0] - -0.00029718656248931675) < 0.0001
-            assert abs(transform_matrix[2][1] - -0.0010424907334172433) < 0.0001
-            assert abs(transform_matrix[2][2] - 0.920082895106245) < 0.0001
+            assert abs(transform_matrix[2][0] - -0.0003336947329917) < 0.0001
+            assert abs(transform_matrix[2][1] - -0.0010347405364524) < 0.0001
+            assert abs(transform_matrix[2][2] - 0.9196586311626422) < 0.0001
         else:
             pytest.fail("Either IDT or CAT matrix must not be empty")
 

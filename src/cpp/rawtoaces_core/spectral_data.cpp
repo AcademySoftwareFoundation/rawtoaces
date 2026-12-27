@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <nlohmann/json.hpp>
 
 namespace rta
@@ -33,8 +34,11 @@ Spectrum::Spectrum( double value, const Shape &reference_shape )
 template <typename Val_or_Ref, typename F>
 static Val_or_Ref op( Val_or_Ref lhs, const Spectrum &rhs, F func )
 {
-    assert( lhs.shape == rhs.shape );
-    assert( lhs.values.size() == rhs.values.size() );
+    if ( !( lhs.shape == rhs.shape ) || lhs.values.size() != rhs.values.size() )
+    {
+        throw std::invalid_argument(
+            "Spectrum operands must have the same shape and sample count." );
+    }
 
     auto l = lhs.values.begin();
     auto r = rhs.values.begin();
@@ -85,6 +89,12 @@ Spectrum &Spectrum::operator/=( const Spectrum &rhs )
 
 void Spectrum::reshape()
 {
+    if ( values.empty() )
+    {
+        throw std::invalid_argument(
+            "Cannot reshape a spectrum with no samples." );
+    }
+
     if ( shape == ReferenceShape )
         return;
 
@@ -363,6 +373,13 @@ bool SpectralData::load(
 
 Spectrum &SpectralData::get( std::string set_name, std::string channel_name )
 {
+    const SpectralData &const_this = *this;
+    return const_cast<Spectrum &>( const_this.get( set_name, channel_name ) );
+} // LCOV_EXCL_LINE - bug in coverage tool
+
+const Spectrum &
+SpectralData::get( std::string set_name, std::string channel_name ) const
+{
     if ( data.count( set_name ) != 1 )
     {
         throw std::invalid_argument(
@@ -370,8 +387,8 @@ Spectrum &SpectralData::get( std::string set_name, std::string channel_name )
             "' not found in spectral data." );
     }
 
-    auto &set_data = data.at( set_name );
-    auto  it       = std::find_if(
+    const auto &set_data = data.at( set_name );
+    auto        it       = std::find_if(
         set_data.begin(),
         set_data.end(),
         [&]( const SpectralData::SpectralChannel &x ) {
@@ -386,21 +403,6 @@ Spectrum &SpectralData::get( std::string set_name, std::string channel_name )
     }
     return it->second;
 } // LCOV_EXCL_LINE - bug in coverage tool
-
-const Spectrum &
-SpectralData::get( std::string set_name, std::string channel_name ) const
-{
-    assert( data.count( set_name ) == 1 );
-
-    const auto &set_data = data.at( set_name );
-    auto        it       = std::find_if(
-        set_data.begin(),
-        set_data.end(),
-        [&]( const SpectralData::SpectralChannel &x ) {
-            return x.first == channel_name;
-        } );
-    return it->second;
-}
 
 Spectrum &SpectralData::operator[]( std::string name )
 {

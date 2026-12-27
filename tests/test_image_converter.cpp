@@ -562,6 +562,63 @@ void test_empty_input_path()
         converter.last_error_message, "Empty input path provided." );
 }
 
+#ifndef WIN32
+/// Tests that make_output_path does not accept a symbolic link as the output,
+/// as the image would be written to wherever the link leads.
+void test_output_path_symlink()
+{
+    std::cout << "\n" << __FUNCTION__ << std::endl;
+
+    TestDirectory               test_dir;
+    const std::filesystem::path directory( test_dir.path() );
+    const std::string           input = ( directory / "image.dng" ).string();
+
+    const auto link    = directory / "image_aces.exr";
+    const auto target  = directory / "target.exr";
+    const auto missing = directory / "missing.exr";
+    std::ofstream( target ) << "original";
+
+    for ( const auto &link_target: { target, missing } )
+    {
+        std::filesystem::create_symlink( link_target, link );
+
+        ImageConverter converter;
+        std::string    path = input;
+        OIIO_CHECK_ASSERT( !converter.make_output_path( path ) );
+        OIIO_CHECK_ASSERT(
+            converter.status == ImageConverter::Status::FileExists );
+        ASSERT_CONTAINS(
+            converter.last_error_message, "Output file already exists" );
+
+        converter.settings.overwrite = true;
+        path                         = input;
+        OIIO_CHECK_ASSERT( !converter.make_output_path( path ) );
+        OIIO_CHECK_ASSERT(
+            converter.status == ImageConverter::Status::InvalidPath );
+        ASSERT_CONTAINS(
+            converter.last_error_message, "Output file is a symbolic link" );
+
+        std::filesystem::remove( link );
+    }
+
+    // A regular file can still be overwritten.
+    std::ofstream( link ) << "original";
+    ImageConverter converter;
+    converter.settings.overwrite = true;
+    std::string path             = input;
+    OIIO_CHECK_ASSERT( converter.make_output_path( path ) );
+    OIIO_CHECK_EQUAL( path, link.string() );
+
+    // A linked output directory is the user's choice, and is still followed.
+    std::filesystem::create_directory( directory / "real" );
+    std::filesystem::create_directory_symlink(
+        directory / "real", directory / "linked" );
+    converter.settings.output_dir = "linked";
+    path                          = input;
+    OIIO_CHECK_ASSERT( converter.make_output_path( path ) );
+}
+#endif
+
 /// Tests fix_metadata with both Make and Model attributes
 void test_fix_metadata_all_attributes()
 {
@@ -673,6 +730,46 @@ void test_empty_aliases()
     OIIO_CHECK_ASSERT( model_aliases.empty() );
     ASSERT_CONTAINS( output, "Warning: the alias file " );
     ASSERT_CONTAINS( output, " must contain the 'data' section." );
+}
+
+/// Tests that malformed alias files are skipped with a warning.
+void test_malformed_aliases()
+{
+    std::cout << "\n" << __FUNCTION__ << std::endl;
+
+    const std::vector<std::string> malformed_data = {
+        R"({"camera": {"make": {"SRC": 123}}})",
+        R"({"camera": {"model": {"SRC": {"MODEL": {}}}}})",
+        R"({"camera": {"model": {"SRC": {"MODEL": {"make": "DST"}}}}})",
+        R"({"camera": {"model": "SRC"}})",
+    };
+
+    for ( const auto &data: malformed_data )
+    {
+        TestDirectory     test_dir;
+        const std::string database_path = test_dir.get_database_path();
+        std::filesystem::create_directories( database_path );
+        std::ofstream( database_path + "/aliases.json" )
+            << "{\"data\": " << data << "}";
+
+        rta::core::SpectralSolver          solver( { database_path } );
+        std::map<std::string, std::string> make_aliases;
+        std::map<
+            std::string,
+            std::map<std::string, std::pair<std::string, std::string>>>
+            model_aliases;
+
+        bool result = false;
+        auto output = capture_stderr( [&]() {
+            result =
+                solver.collect_aliases( "camera", make_aliases, model_aliases );
+        } );
+
+        OIIO_CHECK_ASSERT( result );
+        OIIO_CHECK_ASSERT( make_aliases.empty() );
+        OIIO_CHECK_ASSERT( model_aliases.empty() );
+        ASSERT_CONTAINS( output, "Warning: JSON parsing of the alias file " );
+    }
 }
 
 void test_collect_aliases()
@@ -3486,6 +3583,9 @@ int main( int, char ** )
         // Tests for utility functions
         test_convert_linux_path_to_windows_path();
         test_empty_input_path();
+#ifndef WIN32
+        test_output_path_symlink();
+#endif
 
         // Tests for fix_metadata
         test_fix_metadata_all_attributes();
@@ -3497,6 +3597,7 @@ int main( int, char ** )
 
         test_combine_make_model();
         test_empty_aliases();
+        test_malformed_aliases();
         test_collect_aliases();
         test_get_supported_cameras( false );
         test_get_supported_cameras( true );

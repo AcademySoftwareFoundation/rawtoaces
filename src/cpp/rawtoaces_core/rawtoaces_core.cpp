@@ -4,6 +4,7 @@
 #include <rawtoaces/rawtoaces_core.h>
 
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <fstream>
 #include <cmath>
 
@@ -249,6 +250,48 @@ SpectralSolver::collect_data_files( const std::string &type ) const
     return result;
 }
 
+/// Add the aliases from the "data" section of an alias file. The aliases which
+/// are already known take precedence.
+/// @throws nlohmann::json::exception if the section is malformed.
+static void collect_aliases_from_json(
+    const nlohmann::json               &mapping_data,
+    const std::string                  &type,
+    std::map<std::string, std::string> &make_aliases,
+    std::map<
+        std::string,
+        std::map<std::string, std::pair<std::string, std::string>>>
+        &model_aliases )
+{
+    if ( !mapping_data.contains( type ) )
+        return;
+
+    const auto &type_mapping = mapping_data.at( type );
+
+    if ( type_mapping.contains( "make" ) )
+    {
+        for ( const auto &[src_make, dst_make]:
+              type_mapping.at( "make" ).items() )
+        {
+            make_aliases.emplace( src_make, dst_make.get<std::string>() );
+        }
+    }
+
+    if ( type_mapping.contains( "model" ) )
+    {
+        for ( const auto &[src_make, models]:
+              type_mapping.at( "model" ).items() )
+        {
+            for ( const auto &[src_model, dst]: models.items() )
+            {
+                auto dst_make  = dst.at( "make" ).get<std::string>();
+                auto dst_model = dst.at( "model" ).get<std::string>();
+                model_aliases[src_make].emplace(
+                    src_model, std::make_pair( dst_make, dst_model ) );
+            }
+        }
+    }
+}
+
 bool SpectralSolver::collect_aliases(
     const std::string                  &type,
     std::map<std::string, std::string> &make_aliases,
@@ -277,11 +320,21 @@ bool SpectralSolver::collect_aliases(
                 continue;
             }
 
-            nlohmann::json file_data;
-
+            // A value of a wrong type or a missing key also throws, so the
+            // whole file is processed here, not only the parsing.
             try
             {
-                file_data = nlohmann::json::parse( ifstream );
+                const auto file_data = nlohmann::json::parse( ifstream );
+                if ( !file_data.contains( "data" ) )
+                {
+                    std::cerr << "Warning: the alias file " << path.string()
+                              << " must contain the 'data' section."
+                              << std::endl;
+                    continue;
+                }
+
+                collect_aliases_from_json(
+                    file_data.at( "data" ), type, make_aliases, model_aliases );
             }
             catch ( const std::exception &error )
             {
@@ -290,61 +343,6 @@ bool SpectralSolver::collect_aliases(
                           << " failed with error: " << error.what() << "."
                           << std::endl;
                 continue;
-            }
-
-            if ( !file_data.contains( "data" ) )
-            {
-                std::cerr << "Warning: the alias file " << path.string()
-                          << " must contain the 'data' section." << std::endl;
-                continue;
-            }
-
-            const auto &mapping_data = file_data["data"];
-
-            if ( !mapping_data.contains( type ) )
-            {
-                continue;
-            }
-
-            const auto &type_mapping = mapping_data[type];
-
-            if ( type_mapping.contains( "make" ) )
-            {
-                const auto &make_mapping = type_mapping["make"];
-                for ( auto &[src_make, dst_make]: make_mapping.items() )
-                {
-                    if ( make_aliases.find( src_make ) == make_aliases.end() )
-                    {
-                        make_aliases[src_make] = dst_make;
-                    }
-                }
-            }
-
-            if ( type_mapping.contains( "model" ) )
-            {
-                const auto &model_mapping = type_mapping["model"];
-                for ( auto &[src_make, models]: model_mapping.items() )
-                {
-                    for ( auto &[src_model, dst]: models.items() )
-                    {
-                        const std::string src_make_str  = src_make;
-                        const std::string src_model_str = src_model;
-                        if ( model_aliases.find( src_make_str ) !=
-                                 model_aliases.end() &&
-                             model_aliases[src_make_str].find(
-                                 src_model_str ) !=
-                                 model_aliases[src_make_str].end() )
-                        {
-                            continue;
-                        }
-
-                        const std::string dst_make_str  = dst["make"];
-                        const std::string dst_model_str = dst["model"];
-                        model_aliases[src_make_str][src_model_str] = {
-                            dst_make_str, dst_model_str
-                        };
-                    }
-                }
             }
         }
     }
@@ -507,6 +505,74 @@ bool SpectralSolver::find_illuminant( const std::string &type )
     return false;
 }
 
+/// Check that a curve is sampled the way the solver expects.
+/// The data can come from a file or be assigned by the caller, so it has to be
+/// checked before the curves are combined.
+static bool check_sampling(
+    const SpectralData::SpectralChannel &channel,
+    const std::string                   &data_name,
+    std::string                         &error_message )
+{
+    const auto &[name, spectrum] = channel;
+    const size_t expected_count  = Spectrum().values.size();
+
+    if ( !( spectrum.shape == Spectrum::ReferenceShape ) ||
+         spectrum.values.size() != expected_count )
+    {
+        error_message = data_name + " data is invalid. The channel '" + name +
+                        "' does not match the reference sampling.";
+        return false;
+    }
+    return true;
+}
+
+/// Check that the "main" set has all of the given channels, and that all
+/// channels are sampled the way the solver expects.
+/// @pre the "main" set exists.
+static bool check_channels(
+    const SpectralData             &data,
+    const std::vector<std::string> &channel_names,
+    const std::string              &data_name,
+    std::string                    &error_message )
+{
+    const auto &main_set = data.data.at( "main" );
+
+    for ( const auto &name: channel_names )
+    {
+        auto has_name = [&]( const SpectralData::SpectralChannel &channel ) {
+            return channel.first == name;
+        };
+        if ( std::none_of( main_set.begin(), main_set.end(), has_name ) )
+        {
+            error_message = data_name + " data is invalid. The channel '" +
+                            name + "' is missing.";
+            return false;
+        }
+    }
+
+    for ( const auto &channel: main_set )
+    {
+        if ( !check_sampling( channel, data_name, error_message ) )
+            return false;
+    }
+    return true;
+}
+
+/// Check that the illuminant has a single, correctly sampled power curve.
+static bool
+check_illuminant( const SpectralData &data, std::string &error_message )
+{
+    const auto main_set = data.data.find( "main" );
+    if ( main_set == data.data.end() || main_set->second.size() != 1 )
+    {
+        error_message =
+            "Illuminant data is invalid. The data set 'main' must "
+            "have one channel.";
+        return false;
+    }
+    return check_channels( data, { "power" }, "Illuminant", error_message );
+}
+
 bool SpectralSolver::find_illuminant( const std::vector<double> &wb )
 {
     if ( camera.data.count( "main" ) == 0 ||
@@ -517,6 +583,18 @@ bool SpectralSolver::find_illuminant( const std::vector<double> &wb )
             "SpectralSolver::find_illuminant().";
         return false;
     }
+
+    if ( wb.size() != 3 )
+    {
+        last_error_message =
+            "SpectralSolver::find_illuminant() needs three "
+            "white balance multipliers.";
+        return false;
+    }
+
+    if ( !check_channels(
+             camera, { "R", "G", "B" }, "Camera", last_error_message ) )
+        return false;
 
     if ( _all_illuminants.empty() )
     {
@@ -547,8 +625,15 @@ bool SpectralSolver::find_illuminant( const std::vector<double> &wb )
         for ( const auto &illuminant_file: illuminant_files )
         {
             SpectralData &illuminant_data = _all_illuminants.emplace_back();
-            if ( !illuminant_data.load( illuminant_file ) )
+            std::string   error_message;
+            if ( !illuminant_data.load(
+                     illuminant_file, true, &error_message ) ||
+                 !check_illuminant( illuminant_data, error_message ) )
             {
+                if ( verbosity > 0 )
+                    std::cerr << "Warning: Skipping the illuminant file '"
+                              << illuminant_file << "'. " << error_message
+                              << std::endl;
                 _all_illuminants.pop_back();
                 continue;
             }
@@ -599,6 +684,11 @@ bool SpectralSolver::calculate_WB()
             "calling SpectralSolver::calculate_WB().";
         return false;
     }
+
+    if ( !check_channels(
+             camera, { "R", "G", "B" }, "Camera", last_error_message ) ||
+         !check_illuminant( illuminant, last_error_message ) )
+        return false;
 
     _wb_multipliers = _calculate_WB( camera, illuminant );
     return true;
@@ -819,6 +909,14 @@ bool SpectralSolver::calculate_transform()
             "calling SpectralSolver::calculate_transform().";
         return false;
     }
+
+    if ( !check_channels(
+             camera, { "R", "G", "B" }, "Camera", last_error_message ) ||
+         !check_illuminant( illuminant, last_error_message ) ||
+         !check_channels(
+             observer, { "X", "Y", "Z" }, "Observer", last_error_message ) ||
+         !check_channels( training_data, {}, "Training", last_error_message ) )
+        return false;
 
     auto TI  = calculate_TI( illuminant, training_data );
     auto RGB = calculate_RGB( camera, _wb_multipliers, TI );

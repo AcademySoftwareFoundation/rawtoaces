@@ -123,7 +123,8 @@ solve_illuminant_from_multipliers(
     if ( !solver.find_illuminant( wb_multipliers ) )
     {
         error_message =
-            "Failed to find illuminant from white balance multipliers.";
+            "Failed to find illuminant from white balance multipliers. " +
+            solver.last_error_message;
         return nullptr;
     }
 

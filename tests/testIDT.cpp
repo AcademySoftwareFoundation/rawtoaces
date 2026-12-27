@@ -5590,6 +5590,101 @@ void test_compare_solvers()
     }
 }
 
+/// Tests that the solver rejects data with missing channels or samples. Such
+/// data can be loaded from a malformed file, or assigned by the caller.
+void testIDT_Invalid_Spectral_Data()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    rta::core::SpectralSolver valid( { DATA_PATH } );
+    OIIO_CHECK_ASSERT( valid.find_camera( "arri", "d21" ) );
+    OIIO_CHECK_ASSERT( valid.find_illuminant( "iso7589" ) );
+    OIIO_CHECK_ASSERT( valid.load_spectral_data(
+        "training/training_spectral.json", valid.training_data ) );
+    OIIO_CHECK_ASSERT(
+        valid.load_spectral_data( "cmf/cmf_1931.json", valid.observer ) );
+    OIIO_CHECK_ASSERT( valid.calculate_WB() );
+
+    const std::vector<double> wb = valid.get_WB_multipliers();
+
+    const std::string missing  = "' is missing.";
+    const std::string sampling = "' does not match the reference sampling.";
+
+    // Camera
+    {
+        auto solver                         = valid;
+        solver.camera.data["main"][1].first = "X";
+
+        const std::string expected =
+            "Camera data is invalid. The channel 'G" + missing;
+        OIIO_CHECK_ASSERT( !solver.calculate_WB() );
+        OIIO_CHECK_EQUAL( solver.last_error_message, expected );
+        OIIO_CHECK_ASSERT( !solver.find_illuminant( wb ) );
+        OIIO_CHECK_EQUAL( solver.last_error_message, expected );
+        check_calculate_transform_matrix_error( solver, expected );
+    }
+    {
+        auto solver = valid;
+        solver.camera["B"].values.resize( 40 );
+
+        const std::string expected =
+            "Camera data is invalid. The channel 'B" + sampling;
+        OIIO_CHECK_ASSERT( !solver.calculate_WB() );
+        OIIO_CHECK_EQUAL( solver.last_error_message, expected );
+        OIIO_CHECK_ASSERT( !solver.find_illuminant( wb ) );
+        OIIO_CHECK_EQUAL( solver.last_error_message, expected );
+        check_calculate_transform_matrix_error( solver, expected );
+    }
+
+    // Illuminant
+    {
+        auto solver                             = valid;
+        solver.illuminant.data["main"][0].first = "not_power";
+
+        const std::string expected =
+            "Illuminant data is invalid. The channel 'power" + missing;
+        OIIO_CHECK_ASSERT( !solver.calculate_WB() );
+        OIIO_CHECK_EQUAL( solver.last_error_message, expected );
+        check_calculate_transform_matrix_error( solver, expected );
+    }
+    {
+        auto solver = valid;
+        solver.illuminant["power"].values.clear();
+
+        const std::string expected =
+            "Illuminant data is invalid. The channel 'power" + sampling;
+        OIIO_CHECK_ASSERT( !solver.calculate_WB() );
+        OIIO_CHECK_EQUAL( solver.last_error_message, expected );
+        check_calculate_transform_matrix_error( solver, expected );
+    }
+
+    // Observer
+    {
+        auto solver                     = valid;
+        solver.observer["Z"].shape.step = 10;
+        check_calculate_transform_matrix_error(
+            solver, "Observer data is invalid. The channel 'Z" + sampling );
+    }
+
+    // Training data
+    {
+        auto  solver  = valid;
+        auto &channel = solver.training_data.data["main"].back();
+        channel.second.values.pop_back();
+        check_calculate_transform_matrix_error(
+            solver,
+            "Training data is invalid. The channel '" + channel.first +
+                sampling );
+    }
+
+    // White balance multipliers
+    OIIO_CHECK_ASSERT( !valid.find_illuminant( std::vector<double>{ 1.0 } ) );
+    OIIO_CHECK_EQUAL(
+        valid.last_error_message,
+        "SpectralSolver::find_illuminant() needs three white balance "
+        "multipliers." );
+}
+
 int main( int, char ** )
 {
     testIDT_LoadCameraSpst();
@@ -5614,6 +5709,8 @@ int main( int, char ** )
     testIDT_calculate_transform_Observer_Wrong_Size();
     testIDT_calculate_transform_Training_Data_Not_Initialized();
     testIDT_calculate_transform_Training_Data_Empty();
+
+    testIDT_Invalid_Spectral_Data();
 
     test_compare_solvers();
 

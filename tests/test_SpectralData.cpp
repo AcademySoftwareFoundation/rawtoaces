@@ -687,6 +687,76 @@ void testSpectralData_GetUnknownChannelThrows()
     }
 }
 
+/// Check that calling `func` throws `std::invalid_argument`.
+template <typename F>
+void check_invalid_argument( F func, const std::string &expected_message )
+{
+    std::string message;
+    try
+    {
+        func();
+    }
+    catch ( const std::invalid_argument &e )
+    {
+        message = e.what();
+    }
+    OIIO_CHECK_EQUAL( message, expected_message );
+}
+
+/// The const and the non-const accessors must report missing data the same way.
+void testSpectralData_ConstGetThrows()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    rta::core::SpectralData data;
+    init_SpectralData( data );
+    const rta::core::SpectralData &const_data = data;
+
+    OIIO_CHECK_EQUAL( &const_data["channel1"], &data["channel1"] );
+
+    check_invalid_argument(
+        [&]() { const_data.get( "unknown_set", "R" ); },
+        "The requested data set 'unknown_set' not found in spectral data." );
+    check_invalid_argument(
+        [&]() { const_data["unknown_channel"]; },
+        "The requested channel 'unknown_channel' not found in the data set "
+        "'main' of spectral data." );
+}
+
+/// Curves which do not match can not be combined, in any build type.
+void testSpectralData_MismatchedOperandsThrow()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    const std::string expected_message =
+        "Spectrum operands must have the same shape and sample count.";
+
+    rta::core::Spectrum curve( 1.0 );
+    rta::core::Spectrum short_curve( 1.0 );
+    short_curve.values.resize( 40 );
+    rta::core::Spectrum other_shape( 1.0, { 380, 780, 10 } );
+
+    for ( const auto &other: { short_curve, other_shape } )
+    {
+        check_invalid_argument( [&]() { curve + other; }, expected_message );
+        check_invalid_argument( [&]() { other *curve; }, expected_message );
+        check_invalid_argument( [&]() { curve *= other; }, expected_message );
+    }
+
+    // The failed operations must leave the operand unchanged.
+    OIIO_CHECK_EQUAL( curve.integrate(), 81.0 );
+}
+
+void testSpectralData_ReshapeEmptyThrows()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    rta::core::Spectrum curve( 0.0, rta::core::Spectrum::EmptyShape );
+    check_invalid_argument(
+        [&]() { curve.reshape(); },
+        "Cannot reshape a spectrum with no samples." );
+}
+
 int main( int, char ** )
 {
     testSpectralData_Spectrum();
@@ -702,6 +772,9 @@ int main( int, char ** )
     testSpectralData_LoadJsonTypeError();
     testSpectralData_GetUnknownSetThrows();
     testSpectralData_GetUnknownChannelThrows();
+    testSpectralData_ConstGetThrows();
+    testSpectralData_MismatchedOperandsThrow();
+    testSpectralData_ReshapeEmptyThrows();
 
     return unit_test_failures;
 }

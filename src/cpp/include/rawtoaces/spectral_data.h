@@ -14,6 +14,8 @@ namespace core
 
 /// A data class for storing a spectral curve. Implements a few arithmetic
 /// operations and simple reshaping via linear interpolation.
+/// The arithmetic operators throw `std::invalid_argument` if the operands
+/// differ in shape or sample count.
 struct Spectrum
 {
     /// The spectral data sampling information. Only regular step data sets are
@@ -82,6 +84,7 @@ struct Spectrum
 
     /// Reshape the `Spectrum` object to the reference shape
     /// (`rta::core::Spectrum::ReferenceShape`).
+    /// @throws std::invalid_argument if there are no samples.
     void reshape();
 
     /// Integrate the spectral curve.
@@ -162,8 +165,7 @@ struct SpectralData
     /// @param name the channel name in the "main" data set to return.
     /// @return the `Spectrum` object corresponding to the given channel
     /// name.
-    /// @throws std::invalid_argument if the requested channel is not found
-    /// (non-const overload; the const overload requires the channel to exist).
+    /// @throws std::invalid_argument if the requested channel is not found.
     Spectrum       &operator[]( std::string name );
     const Spectrum &operator[]( std::string name ) const;
 
@@ -172,8 +174,7 @@ struct SpectralData
     /// @param set_name the set name to search for.
     /// @param channel_name the channel name to search for.
     /// @return the `Spectrum` object reference if found.
-    /// @throws std::invalid_argument if the set or channel is not found
-    /// (non-const overload).
+    /// @throws std::invalid_argument if the set or channel is not found.
     Spectrum       &get( std::string set_name, std::string channel_name );
     const Spectrum &get( std::string set_name, std::string channel_name ) const;
 };

@@ -98,6 +98,41 @@ void test_fetch_illuminant_from_multipliers_invalid_camera_data()
         "Failed to find illuminant from white balance multipliers." );
 }
 
+/// Ensures malformed illuminant files are skipped by the auto-detection.
+void test_fetch_illuminant_from_multipliers_invalid_illuminant_file()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    TestFixture fixture;
+    auto       &test_dir =
+        fixture.with_camera( "Canon", "EOS_R6_bad_illuminant" )
+            .with_illuminant( "Bad", nlohmann::json::array( { "not_power" } ) )
+            .build();
+
+    rta::core::SpectralSolver solver( { test_dir.get_database_path() } );
+    solver.verbosity = 1;
+
+    std::string illuminant;
+    std::string error_message;
+    bool        success = false;
+
+    auto output = capture_stderr( [&]() {
+        success = rta::util::fetch_illuminant_from_multipliers(
+            "Canon",
+            "EOS_R6_bad_illuminant",
+            k_wb_multipliers,
+            solver,
+            0,
+            true,
+            illuminant,
+            error_message );
+    } );
+
+    OIIO_CHECK_ASSERT( success );
+    OIIO_CHECK_NE( illuminant, "Bad" );
+    ASSERT_CONTAINS( output, "Warning: Skipping the illuminant file" );
+}
+
 /// Ensures cache-disable flag bypasses cache hits for illuminant lookup.
 void test_fetch_illuminant_from_multipliers_cache_disabled()
 {
@@ -467,6 +502,7 @@ int main( int, char ** )
 {
     test_fetch_illuminant_from_multipliers_cache_hit();
     test_fetch_illuminant_from_multipliers_invalid_camera_data();
+    test_fetch_illuminant_from_multipliers_invalid_illuminant_file();
     test_fetch_illuminant_from_multipliers_cache_disabled();
     test_fetch_multipliers_from_illuminant_cache_hit();
     test_fetch_multipliers_from_illuminant_failure_clears_output();

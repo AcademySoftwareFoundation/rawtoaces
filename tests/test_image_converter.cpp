@@ -732,6 +732,46 @@ void test_empty_aliases()
     ASSERT_CONTAINS( output, " must contain the 'data' section." );
 }
 
+/// Tests that malformed alias files are skipped with a warning.
+void test_malformed_aliases()
+{
+    std::cout << "\n" << __FUNCTION__ << std::endl;
+
+    const std::vector<std::string> malformed_data = {
+        R"({"camera": {"make": {"SRC": 123}}})",
+        R"({"camera": {"model": {"SRC": {"MODEL": {}}}}})",
+        R"({"camera": {"model": {"SRC": {"MODEL": {"make": "DST"}}}}})",
+        R"({"camera": {"model": "SRC"}})",
+    };
+
+    for ( const auto &data: malformed_data )
+    {
+        TestDirectory     test_dir;
+        const std::string database_path = test_dir.get_database_path();
+        std::filesystem::create_directories( database_path );
+        std::ofstream( database_path + "/aliases.json" )
+            << "{\"data\": " << data << "}";
+
+        rta::core::SpectralSolver          solver( { database_path } );
+        std::map<std::string, std::string> make_aliases;
+        std::map<
+            std::string,
+            std::map<std::string, std::pair<std::string, std::string>>>
+            model_aliases;
+
+        bool result = false;
+        auto output = capture_stderr( [&]() {
+            result =
+                solver.collect_aliases( "camera", make_aliases, model_aliases );
+        } );
+
+        OIIO_CHECK_ASSERT( result );
+        OIIO_CHECK_ASSERT( make_aliases.empty() );
+        OIIO_CHECK_ASSERT( model_aliases.empty() );
+        ASSERT_CONTAINS( output, "Warning: JSON parsing of the alias file " );
+    }
+}
+
 void test_collect_aliases()
 {
     std::cout << "\n" << __FUNCTION__ << std::endl;
@@ -3557,6 +3597,7 @@ int main( int, char ** )
 
         test_combine_make_model();
         test_empty_aliases();
+        test_malformed_aliases();
         test_collect_aliases();
         test_get_supported_cameras( false );
         test_get_supported_cameras( true );

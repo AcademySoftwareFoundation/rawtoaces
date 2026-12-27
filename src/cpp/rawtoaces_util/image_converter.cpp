@@ -2802,12 +2802,26 @@ bool ImageConverter::make_output_path(
             temp_path = std::filesystem::absolute( new_directory / filename );
         }
 
-        if ( !settings.overwrite &&
-             std::filesystem::exists( temp_path, dir_ec ) )
+        // Check the path itself, not what it points to if it is a symbolic
+        // link. A link with a missing target would look like a free path, and
+        // the image would be written to wherever the link leads.
+        const auto output_status =
+            std::filesystem::symlink_status( temp_path, dir_ec );
+
+        if ( !settings.overwrite && std::filesystem::exists( output_status ) )
         {
             status = Status::FileExists;
             last_error_message =
                 "Output file already exists: '" + temp_path.string() + "'.";
+            return false;
+        }
+
+        if ( std::filesystem::is_symlink( output_status ) )
+        {
+            status             = Status::InvalidPath;
+            last_error_message = "Output file is a symbolic link: '" +
+                                 temp_path.string() +
+                                 "'. Remove the link to write to this path.";
             return false;
         }
 

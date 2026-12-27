@@ -512,7 +512,8 @@ public:
     ///     A suffix to add to the file name.
     /// @return
     ///    `true` if the file can be written, e.g. the output directory exists, or creating directories
-    ///     is allowed; the file does not exist or overwriting is allowed.
+    ///     is allowed; the file does not exist or overwriting is allowed. An output path which is a
+    ///     symbolic link is always rejected.
     bool
     make_output_path( std::string &path, const std::string &suffix = "_aces" );
 

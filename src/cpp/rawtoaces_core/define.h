@@ -63,7 +63,7 @@ const double max_double_value = std::numeric_limits<double>::max();
 static const double ACES_white_point_XYZ[3] = {0.952646074569846, 1.0,    1.00882518435159};
 static const double d50_white_point_XYZ[3] = {0.9642,            1.0000, 0.8250};
 static const double d60_white_point_XYZ[3] = {0.952646074569846, 1.0000, 1.00882518435159};
-static const double d65_white_point_XYZ[3] = {0.9547,            1.0000, 1.0883};
+static const double d65_white_point_XYZ[3] = {0.95047,           1.0000, 1.08883};
 
 static const double neutral3[3][3] = {
     {1.0, 0.0, 0.0},

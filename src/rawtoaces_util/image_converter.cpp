@@ -1687,6 +1687,21 @@ bool fetch_missing_metadata(
     return result;
 }
 
+// Start with the source geometry even when the destination holds an older image.
+static bool copy_source( OIIO::ImageBuf &dst, const OIIO::ImageBuf &src )
+{
+    if ( !src.initialized() )
+        return false;
+    if ( &dst == &src )
+        return true;
+    OIIO::ImageBuf copy;
+    if ( !copy.copy( src ) )
+        return false;
+    copy.set_name( src.name() );
+    dst = std::move( copy );
+    return true;
+}
+
 bool ImageConverter::apply_lens_correction(
     OIIO::ImageBuf &dst, const OIIO::ImageBuf &src )
 {
@@ -1698,14 +1713,7 @@ bool ImageConverter::apply_lens_correction(
     bool success;
     if ( settings.lens_correction_types == Settings::LensCorrectionType::None )
     {
-        success = src.initialized();
-        if ( success && &dst != &src )
-        {
-            OIIO::ImageBuf copy;
-            success = copy.copy( src );
-            if ( success )
-                dst = std::move( copy );
-        }
+        success = copy_source( dst, src );
         if ( !success )
             last_error_message = "Failed to copy the source image.";
     }
@@ -2707,64 +2715,35 @@ bool is_empty_or_identity( const std::vector<std::vector<double>> &matrix )
 bool ImageConverter::process_buffer(
     OIIO::ImageBuf &dst, const OIIO::ImageBuf &src )
 {
-    const std::string     input_filename = src.name();
-    const OIIO::ImageBuf *src_ptr        = &src;
-
-    if ( !apply_lens_correction( dst, *src_ptr ) )
+    if ( !apply_lens_correction( dst, src ) )
     {
         std::string message = "Failed to apply lens correction to the file: " +
-                              input_filename + ". " + last_error_message;
-        if ( settings.require_lens_correction )
+                              std::string( src.name() ) + ". " +
+                              last_error_message;
+        if ( settings.require_lens_correction ||
+             settings.lens_correction_types ==
+                 Settings::LensCorrectionType::None )
         {
             last_error_message = message;
             return false;
         }
-        else
+        std::cerr << "Warning: " << message << std::endl;
+        if ( !copy_source( dst, src ) )
         {
-            std::cerr << "Warning: " << message << std::endl;
-        }
-    }
-    else
-    {
-        src_ptr = &dst;
-    }
-
-    if ( !is_empty_or_identity( _transform_matrix ) )
-    {
-        if ( !apply_matrix( dst, *src_ptr ) )
-        {
+            last_error_message = "Failed to copy the source image.";
             return false;
         }
-        src_ptr = &dst;
     }
 
-    if ( settings.scale * settings.headroom != 1.0f )
-    {
-        if ( !apply_scale( dst, *src_ptr ) )
-        {
-            return false;
-        }
-        src_ptr = &dst;
-    }
-
-    if ( settings.crop_mode != Settings::CropMode::Soft )
-    {
-        if ( !apply_crop( dst, *src_ptr ) )
-        {
-            return false;
-        }
-        src_ptr = &dst;
-    }
-
-    // If every step has happened to be no-op:
-    // - lens correction failed, but was optional,
-    // - identity matrix,
-    // - unity scale,
-    // - soft crop;
-    // and the destination buffer != source,
-    // we need to copy the source buffer.
-    if ( src_ptr != &dst )
-        dst.copy( src );
+    if ( !is_empty_or_identity( _transform_matrix ) &&
+         !apply_matrix( dst, dst ) )
+        return false;
+    if ( settings.scale * settings.headroom != 1.0f &&
+         !apply_scale( dst, dst ) )
+        return false;
+    if ( settings.crop_mode != Settings::CropMode::Soft &&
+         !apply_crop( dst, dst ) )
+        return false;
 
     status = Status::Success;
     return true;

@@ -28,7 +28,7 @@ The default CMake configuration builds the CLI, C++ libraries, Python bindings, 
    * - Eigen3 and Ceres Solver
      - Enabled by default. Ceres may also require Eigen and other dependencies from the package it was built against.
    * - Lensfun and pkg-config
-     - Lensfun 0.3.2 or later, discoverable through pkg-config. Required when ``RTA_ENABLE_LENSFUN=ON`` (the default).
+     - Lensfun 0.3.2 or later, discoverable through pkg-config. ``lensfun.pc`` requires the GLib development package (``libglib2.0-dev`` on Debian and Ubuntu). Required when ``RTA_ENABLE_LENSFUN=ON`` (the default).
    * - Python and nanobind
      - Python 3.10 or later, its development headers, and nanobind's CMake package. Required when ``RTA_BUILD_PYTHON_BINDINGS=ON`` (the default).
    * - pytest
@@ -45,7 +45,7 @@ On macOS, the native dependencies can be obtained from Homebrew:
 
 The source-build and conversion steps below were checked with these dependencies already installed on macOS. Distribution packages on Linux and Windows differ in their versions and optional OpenImageIO plugins. This guide does not claim that an untested package-manager recipe supplies a compatible default build. Install the dependencies listed above through your package manager or from source, then use the same CMake build steps. The old CentOS 7 Word documents in the repository describe historical installations.
 
-If CMake cannot find a dependency, add its installation prefix to ``CMAKE_PREFIX_PATH`` or provide its package directory, such as ``-DEigen3_DIR=/path/to/eigen/share/eigen3/cmake``. For Lensfun, ensure ``pkg-config --modversion lensfun`` succeeds; set ``PKG_CONFIG_PATH`` to the directory containing ``lensfun.pc`` for a custom installation. A Ceres package must find the Eigen version it was compiled against.
+If CMake cannot find a dependency, add its installation prefix to ``CMAKE_PREFIX_PATH`` or provide its package directory, such as ``-DEigen3_DIR=/path/to/eigen/share/eigen3/cmake``. For Lensfun, ensure ``pkg-config --modversion lensfun`` succeeds. That check fails when ``glib-2.0`` is missing, because ``lensfun.pc`` requires it. Set ``PKG_CONFIG_PATH`` to the directory containing ``lensfun.pc`` for a custom installation. A Ceres package must find the Eigen version it was compiled against.
 
 From Source
 ^^^^^^^^^^^
@@ -81,11 +81,25 @@ The install layout under the configured prefix is:
    * - ``include/rawtoaces``
      - Public C++ headers.
    * - ``lib/cmake/RAWTOACES``
-     - CMake package configuration and exported library targets.
+     - CMake package config plus ``RAWTOACESCoreTargets.cmake`` and ``RAWTOACESUtilTargets.cmake``.
    * - ``share/rawtoaces/data``
      - Spectral data and its license on macOS and Unix when ``RTA_INSTALL_DATABASE=ON``.
 
 Library and executable locations can be changed with ``INSTALL_LIB_DIR`` and ``INSTALL_BIN_DIR``. The Python extension installs into the configured library directory, rather than automatically into Python's site-packages.
+
+``find_package(RAWTOACES REQUIRED)`` loads both libraries. OpenImageIO is a dependency of ``rawtoaces_util`` only. A static build also finds Eigen3 or Ceres when those options were enabled for that build. ``nlohmann_json`` is used only while building ``rawtoaces_core`` and is not a dependency of the installed package. Select one library with its component name:
+
+.. code-block:: cmake
+
+   find_package(RAWTOACES REQUIRED COMPONENTS rawtoaces_core)
+   target_link_libraries(my_app PRIVATE rawtoaces_core)
+
+.. code-block:: cmake
+
+   find_package(RAWTOACES REQUIRED COMPONENTS rawtoaces_util)
+   target_link_libraries(my_app PRIVATE rawtoaces_util)
+
+The util component links publicly to ``rawtoaces_core``, so that request loads the core targets as well. ``RAWTOACES_rawtoaces_core_FOUND`` and ``RAWTOACES_rawtoaces_util_FOUND`` report which components were loaded. ``cmake --install build --component rawtoaces_core`` installs the core library and the package config. Installing ``rawtoaces_util`` the same way also requires the core component in that prefix, because the util library links to core. After configuration, ``RAWTOACES_DIR`` may point at the build directory; build the libraries before linking against that package.
 
 Build Options
 ^^^^^^^^^^^^^
@@ -136,7 +150,7 @@ Use the platform's virtual-environment activation command on Windows. ``RTA_PYTH
    PYTHONPATH="$PWD/install-python/lib" python -c \
      "import rawtoaces; print(rawtoaces.ImageConverter)"
 
-For builds against OpenImageIO 3.2 or later, ``rawtoaces`` also imports the ``OpenImageIO`` Python extension and checks its nanobind type registrations. Install a compatible OpenImageIO Python extension for the selected interpreter, with its native dependencies available to the runtime loader. Merely installing nanobind or satisfying the OpenImageIO version number is not sufficient. See :doc:`api/python/index` for method availability and setup details.
+For builds against OpenImageIO 3.2 or later, ``rawtoaces`` also imports the ``OpenImageIO`` Python extension and checks its nanobind type registrations. Install a compatible OpenImageIO Python extension for the selected interpreter, with its native dependencies available to the runtime loader. Merely installing nanobind or satisfying the OpenImageIO version number is not sufficient. See :doc:`api/overview` for when to use the buffer methods and :doc:`api/python/index` for setup details.
 
 Docker
 ^^^^^^

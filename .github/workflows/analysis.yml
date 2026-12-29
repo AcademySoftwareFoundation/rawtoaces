@@ -81,6 +81,10 @@ jobs:
         with:
           logfile: ${{ github.workspace }}/build/compile_commands.json
           config: '/home/runner/work/rawtoaces/rawtoaces/tests/static_analysis/codechecker.json'
+          # ubuntu-latest no longer has apt-key, which this action's LLVM install needs.
+          llvm-version: ignore
+          # "master" probes PyPI with a fake version that pip 26 rejects.
+          version: 6.29.3
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ steps.codechecker.outputs.warnings == 'true' }}

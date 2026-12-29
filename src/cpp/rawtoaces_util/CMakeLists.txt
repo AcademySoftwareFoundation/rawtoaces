@@ -6,12 +6,12 @@ include_directories( "${CMAKE_CURRENT_SOURCE_DIR}" )
 
 # Include coverage support if enabled
 if( ENABLE_COVERAGE )
-    include( ${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/CodeCoverage.cmake )
+    include( ${CMAKE_CURRENT_SOURCE_DIR}/../../../cmake/CodeCoverage.cmake )
 endif()
 
 set( UTIL_PUBLIC_HEADER
-    ../../include/rawtoaces/image_converter.h
-    ../../include/rawtoaces/usage_timer.h
+    ../include/rawtoaces/image_converter.h
+    ../include/rawtoaces/usage_timer.h
 )
 
 add_library ( ${RAWTOACES_UTIL_LIB} ${DO_SHARED}
@@ -25,6 +25,9 @@ add_library ( ${RAWTOACES_UTIL_LIB} ${DO_SHARED}
     exiftool.cpp
     exiftool.h
     rawtoaces_util_priv.h
+    attributes.h
+    ../misc/helpers.cpp
+    ../misc/helpers.h
     
     $<$<BOOL:${RTA_ENABLE_LENSFUN}>:
         lens_correction.cpp
@@ -36,7 +39,7 @@ add_library ( ${RAWTOACES_UTIL_LIB} ${DO_SHARED}
     # Make the headers visible in IDEs. This should not affect the builds.
     ${UTIL_PUBLIC_HEADER}
 )
- 
+
 target_link_libraries ( ${RAWTOACES_UTIL_LIB}
     PUBLIC
         ${RAWTOACES_CORE_LIB}
@@ -60,7 +63,7 @@ if( ENABLE_COVERAGE AND COVERAGE_SUPPORTED )
 endif()
 
 target_include_directories( ${RAWTOACES_UTIL_LIB} PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
     $<INSTALL_INTERFACE:./include>
 )
 
@@ -73,8 +76,22 @@ set_target_properties( ${RAWTOACES_UTIL_LIB} PROPERTIES
 )
 
 install( TARGETS ${RAWTOACES_UTIL_LIB}
-    EXPORT RAWTOACESTargets
+    EXPORT RAWTOACESUtilTargets
+    ARCHIVE DESTINATION ${INSTALL_LIB_DIR}
+        COMPONENT rawtoaces_util
     LIBRARY DESTINATION ${INSTALL_LIB_DIR}
-    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+        COMPONENT rawtoaces_util
+        NAMELINK_COMPONENT rawtoaces_util
+    RUNTIME DESTINATION ${INSTALL_BIN_DIR}
+        COMPONENT rawtoaces_util
     PUBLIC_HEADER DESTINATION include/rawtoaces
+        COMPONENT rawtoaces_util
+    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+
+# generate and install export file
+install(EXPORT RAWTOACESUtilTargets
+        FILE RAWTOACESUtilTargets.cmake
+        DESTINATION lib/cmake/RAWTOACES
+        COMPONENT rawtoaces_util
 )

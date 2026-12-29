@@ -6,9 +6,9 @@
 #    include <windows.h>
 #endif
 
-#include "../src/rawtoaces_util/lens_correction.h"
-#include "../src/rawtoaces_util/lens_correction_cache.h"
-#include "../src/rawtoaces_util/rawtoaces_util_priv.h"
+#include "../src/cpp/rawtoaces_util/lens_correction.h"
+#include "../src/cpp/rawtoaces_util/lens_correction_cache.h"
+#include "../src/cpp/rawtoaces_util/rawtoaces_util_priv.h"
 
 #include "test_utils.h"
 #include <OpenImageIO/unittest.h>
@@ -892,6 +892,18 @@ void check_apply_lens_correction(
     OIIO_CHECK_ASSERT( success );
     OIIO_CHECK_EQUAL( converter.last_error_message, "" );
 
+    const auto &spec = undistorted_image.spec();
+    OIIO_CHECK_EQUAL(
+        spec.get_int_attribute( "rta:AppliedLensVignetteCorrection" ) != 0,
+        do_vignetting );
+    OIIO_CHECK_EQUAL(
+        spec.get_int_attribute(
+            "rta:AppliedLensChromaticAberrationCorrection" ) != 0,
+        do_aberration );
+    OIIO_CHECK_EQUAL(
+        spec.get_int_attribute( "rta:AppliedLensDistortionCorrection" ) != 0,
+        do_distortion );
+
     // Check that un-distort reduces the error.
     OIIO::ImageBufAlgo::CompareResults comp2 = OIIO::ImageBufAlgo::compare(
         source_image, undistorted_image, 0.1f, 0.1f, source_image.roi_full() );
@@ -937,6 +949,140 @@ void set_path( bool enable )
     }
 }
 
+/// Tests that apply_vignette_map cannot be executed twice on the same image.
+/// The first application succeeds and marks the destination image buffer with
+/// the `rta:AppliedLensVignetteCorrection` attribute. A second application
+/// using the already-processed image as source must fail.
+void test_apply_vignette_map_twice()
+{
+    std::cout << "\n" << __FUNCTION__ << std::endl;
+
+    OIIO::ImageSpec spec( 10, 10, 3, OIIO::TypeDesc::FLOAT );
+    OIIO::ImageBuf  src( "src", spec );
+    OIIO::ImageBuf  dst( "dst", spec );
+
+    std::string error_message;
+
+    // First application should succeed and mark the destination image.
+    bool result = rta::util::apply_vignette_map(
+        dst,
+        src,
+        rta::util::init_lens_map_spec( spec, 1, VIGN_PARAMS ),
+        0,
+        true,
+        error_message );
+    OIIO_CHECK_ASSERT( result );
+    OIIO_CHECK_EQUAL( error_message, "" );
+    OIIO_CHECK_ASSERT(
+        dst.spec().get_int_attribute(
+            "rta:AppliedLensVignetteCorrection", 0 ) != 0 );
+
+    // Second application using the already-processed image as source should
+    // fail immediately without touching the lensfun database.
+    OIIO::ImageBuf dst2( "dst2", spec );
+    error_message.clear();
+    result = rta::util::apply_vignette_map(
+        dst2,
+        dst,
+        rta::util::init_lens_map_spec( spec, 1, VIGN_PARAMS ),
+        0,
+        true,
+        error_message );
+    OIIO_CHECK_ASSERT( !result );
+    ASSERT_CONTAINS(
+        error_message, "Lens vignette correction has already been applied." );
+}
+
+/// Tests that apply_distortion_map cannot be executed twice on the same image.
+/// The first application succeeds and marks the destination image buffer with
+/// the `rta:AppliedLensDistortionCorrection` attribute. A second application
+/// using the already-processed image as source must fail.
+void test_apply_distortion_map_twice()
+{
+    std::cout << "\n" << __FUNCTION__ << std::endl;
+
+    OIIO::ImageSpec spec( 10, 10, 3, OIIO::TypeDesc::FLOAT );
+    OIIO::ImageBuf  src( "src", spec );
+    OIIO::ImageBuf  dst( "dst", spec );
+
+    std::string error_message;
+
+    // First application should succeed and mark the destination image.
+    bool result = rta::util::apply_distortion_map(
+        dst,
+        src,
+        rta::util::init_lens_map_spec( spec, 1, DIST_PARAMS ),
+        0,
+        true,
+        error_message );
+    OIIO_CHECK_ASSERT( result );
+    OIIO_CHECK_EQUAL( error_message, "" );
+    OIIO_CHECK_ASSERT(
+        dst.spec().get_int_attribute(
+            "rta:AppliedLensDistortionCorrection", 0 ) != 0 );
+
+    // Second application using the already-processed image as source should
+    // fail immediately without touching the lensfun database.
+    OIIO::ImageBuf dst2( "dst2", spec );
+    error_message.clear();
+    result = rta::util::apply_distortion_map(
+        dst2,
+        dst,
+        rta::util::init_lens_map_spec( spec, 1, DIST_PARAMS ),
+        0,
+        true,
+        error_message );
+    OIIO_CHECK_ASSERT( !result );
+    ASSERT_CONTAINS(
+        error_message, "Lens distortion correction has already been applied." );
+}
+
+/// Tests that apply_aberration_map cannot be executed twice on the same image.
+/// The first application succeeds and marks the destination image buffer with
+/// the `rta:AppliedLensChromaticAberrationCorrection` attribute. A second
+/// application using the already-processed image as source must fail.
+void test_apply_aberration_map_twice()
+{
+    std::cout << "\n" << __FUNCTION__ << std::endl;
+
+    OIIO::ImageSpec spec( 10, 10, 3, OIIO::TypeDesc::FLOAT );
+    OIIO::ImageBuf  src( "src", spec );
+    OIIO::ImageBuf  dst( "dst", spec );
+
+    std::string error_message;
+
+    // First application should succeed and mark the destination image.
+    bool result = rta::util::apply_aberration_map(
+        dst,
+        src,
+        rta::util::init_lens_map_spec( spec, 1, DIST_PARAMS ),
+        0,
+        true,
+        error_message );
+    OIIO_CHECK_ASSERT( result );
+    OIIO_CHECK_EQUAL( error_message, "" );
+    OIIO_CHECK_ASSERT(
+        dst.spec().get_int_attribute(
+            "rta:AppliedLensChromaticAberrationCorrection", 0 ) != 0 );
+
+    // Second application using the already-processed image as source should
+    // fail immediately without touching the lensfun database.
+    OIIO::ImageBuf dst2( "dst2", spec );
+    error_message.clear();
+    result = rta::util::apply_aberration_map(
+        dst2,
+        dst,
+        rta::util::init_lens_map_spec( spec, 1, DIST_PARAMS ),
+        0,
+        true,
+        error_message );
+    OIIO_CHECK_ASSERT( !result );
+    ASSERT_CONTAINS(
+        error_message,
+        "Lens chromatic aberration correction has already been "
+        "applied." );
+}
+
 int main( int, char ** )
 {
     set_path( false );
@@ -969,6 +1115,10 @@ int main( int, char ** )
     test_aberration_alpha_and_concurrent_lookup();
     test_vignetting_preserves_alpha_and_depth();
     test_apply_lens_correction_success();
+
+    test_apply_vignette_map_twice();
+    test_apply_distortion_map_twice();
+    test_apply_aberration_map_twice();
 
     return unit_test_failures;
 }

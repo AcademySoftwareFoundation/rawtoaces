@@ -6,8 +6,8 @@
 #    include <windows.h>
 #endif
 
-#include "../src/rawtoaces_util/cache_base.h"
-#include "../src/rawtoaces_util/transform_cache.h"
+#include "../src/cpp/rawtoaces_util/cache_base.h"
+#include "../src/cpp/rawtoaces_util/transform_cache.h"
 
 #include "test_utils.h"
 #include <OpenImageIO/unittest.h>
@@ -287,7 +287,7 @@ void testCache_metadata_comparison()
     ASSERT_CONTAINS( stream.str(), "<Metadata>" );
 
     rta::core::Metadata metadata2 = metadata1;
-    OIIO_CHECK_EQUAL( metadata1, metadata2 );
+    OIIO_CHECK_ASSERT( metadata1 == metadata2 );
 
     metadata2                   = metadata1;
     metadata2.baseline_exposure = 5.0;

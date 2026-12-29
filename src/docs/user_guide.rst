@@ -57,11 +57,13 @@ Matrix Options
    - ``spectral``: Use camera spectral sensitivity curves
    - ``metadata``: Use matrix from file metadata (DNG)
    - ``Adobe``: Use Adobe color matrix from LibRaw
-   - ``custom``: Use a custom 3x3 matrix
+   - ``custom``: Use a full custom 3x3 camera RGB to ACES AP0 matrix
 
 ``--custom-mat <m00 m01 m02 m10 m11 m12 m20 m21 m22>``
-   Provide a custom 3x3 camera RGB to XYZ matrix as nine separate values in row
-   order. Use with ``--mat-method custom``.
+   Provide a custom 3x3 camera RGB to ACES AP0 matrix as nine separate values in
+   row order. Use with ``--mat-method custom``. The matrix is applied directly;
+   supply the complete colour-space transform to ACES AP0 because no additional
+   XYZ to ACES conversion is composed.
 
 Output Options
 ^^^^^^^^^^^^^^
@@ -76,7 +78,9 @@ Output Options
    Create output directories if they don't exist.
 
 ``--headroom <value>``
-   Set the highlight headroom (default: 6.0 stops).
+   Linear factor (defaults to 6.0) multiplied with the API ``settings.scale`` (defaults to 1.0).
+   Doubling headroom is equivalent to adding one exposure stop. An adjustment of ``s`` stops
+   corresponds to multiplying the factor by ``2 ** s``. 
 
 Cropping Options
 ^^^^^^^^^^^^^^^^
@@ -155,10 +159,30 @@ Verbosity Options
 ``--use-timing``
    Show timing information for each processing step.
 
+Diagnostic Options
+^^^^^^^^^^^^^^^^^^
+
+``--keep-diagnostic-attributes``
+   Keep diagnostic attributes in the output EXR file. By default, diagnostic
+   attributes are stripped from the output. These attributes contain
+   information about the transforms applied to the image and start with the
+   ``rta`` prefix:
+
+   - ``rta:AppliedColourTransformMatrix``
+   - ``rta:AppliedScale``
+   - ``rta:AppliedCrop``
+   - ``rta:AppliedLensVignetteCorrection``
+   - ``rta:AppliedLensDistortionCorrection``
+   - ``rta:AppliedLensChromaticAberrationCorrection``
+   - ``rta:AppliedWhiteBalance``
+   - ``rta:FoundIlluminant``
+
 Examples
 --------
 
-Convert a single file with default settings:
+:ref:`task-examples` shows the same tasks with those settings written out
+for the command line, C++, and Python. Convert a single file with default
+settings:
 
 .. code-block:: bash
 
@@ -194,8 +218,9 @@ Use the Adobe matrix supplied by LibRaw:
 
    rawtoaces --mat-method Adobe photo.nef
 
-Supply a camera RGB to XYZ matrix (replace these illustrative values with your
-camera's matrix):
+Supply a camera RGB to ACES AP0 matrix. The identity matrix below only
+illustrates the argument order; it does not calibrate camera RGB or convert it
+to ACES AP0. Replace it with your camera's full colour-space transform:
 
 .. code-block:: bash
 

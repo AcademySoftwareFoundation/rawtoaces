@@ -3,6 +3,7 @@
 
 #include "lens_correction.h"
 #include "lens_correction_cache.h"
+#include "attributes.h"
 
 #include <OpenImageIO/half.h>
 #include <OpenImageIO/imagebufalgo.h>
@@ -333,8 +334,7 @@ bool apply_lens_corrections(
         return false;
     }
     working.set_name( src.name() );
-    working.specmod().extra_attribs = spec.extra_attribs;
-    dst                             = std::move( working );
+    dst = std::move( working );
     return true;
 }
 
@@ -469,6 +469,13 @@ bool apply_vignette_map(
     bool                   disable_cache,
     std::string           &error_message )
 {
+    if ( src_buffer.spec().get_int_attribute(
+             attributes::AppliedLensVignetteCorrection, 0 ) != 0 )
+    {
+        error_message = "Lens vignette correction has already been applied.";
+        return false;
+    }
+
     OIIO::ImageSpec spec = lens_spec;
     spec.nchannels       = 1;
     spec.default_channel_names();
@@ -503,6 +510,7 @@ bool apply_vignette_map(
         return false;
     }
     dst_buffer = std::move( corrected );
+    dst_buffer.specmod()[attributes::AppliedLensVignetteCorrection] = 1;
     return true;
 }
 
@@ -585,6 +593,13 @@ bool apply_distortion_map(
     bool                   disable_cache,
     std::string           &error_message )
 {
+    if ( src_buffer.spec().get_int_attribute(
+             attributes::AppliedLensDistortionCorrection, 0 ) != 0 )
+    {
+        error_message = "Lens distortion correction has already been applied.";
+        return false;
+    }
+
     OIIO::ImageSpec spec = lens_spec;
     spec.nchannels       = 2;
     spec.default_channel_names();
@@ -614,6 +629,7 @@ bool apply_distortion_map(
     }
 
     dst_buffer = std::move( temp_buffer );
+    dst_buffer.specmod()[attributes::AppliedLensDistortionCorrection] = 1;
     return true;
 }
 
@@ -703,6 +719,14 @@ bool apply_aberration_map(
     bool                   disable_cache,
     std::string           &error_message )
 {
+    if ( src_buffer.spec().get_int_attribute(
+             attributes::AppliedLensChromaticAberrationCorrection, 0 ) != 0 )
+    {
+        error_message =
+            "Lens chromatic aberration correction has already been applied.";
+        return false;
+    }
+
     OIIO::ImageSpec spec = lens_spec;
     spec.nchannels       = 6;
     spec.default_channel_names();
@@ -762,6 +786,8 @@ bool apply_aberration_map(
     }
 
     dst_buffer = std::move( temp_buffer );
+    dst_buffer.specmod()[attributes::AppliedLensChromaticAberrationCorrection] =
+        1;
     return true;
 }
 

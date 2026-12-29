@@ -176,6 +176,29 @@ void util_bindings( nanobind::module_ &m )
 #if OIIO_VERSION >= OIIO_MAKE_VERSION( 3, 2, 0 )
     image_converter.def(
         "configure",
+        []( ImageConverter       &converter,
+            const std::string    &input_filename,
+            OIIO::ParamValueList &options ) {
+            return converter.configure( input_filename, options );
+        },
+        "input_filename"_a,
+        "options"_a,
+        R"""(
+        Configure white balance, the colour transform and decoding options from a file.
+
+        Uses the current ``settings`` and reads metadata from ``input_filename``.
+        ``options`` may be pre-populated with additional OpenImageIO decoding hints
+        and is modified in place with the hints calculated for the rawtoaces
+        conversion. Requires compatible OpenImageIO 3.2+ bindings; see
+        :ref:`python-oiio-availability`.
+
+        :param input_filename: Path to the RAW image whose metadata will be read.
+        :param options: OpenImageIO input options; this object may be modified.
+        :return: ``True`` on success, ``False`` on failure. On failure, inspect
+            ``last_error_message`` and ``status``.
+        )""" );
+    image_converter.def(
+        "configure",
         []( ImageConverter        &converter,
             const OIIO::ImageSpec &image_spec,
             OIIO::ParamValueList  &options ) {
@@ -273,7 +296,7 @@ void util_bindings( nanobind::module_ &m )
         "dst"_a,
         "src"_a,
         R"""(
-        Apply the headroom scale to image buffer.
+        Multiply image buffer pixel values by ``settings.headroom * settings.scale``.
 
         Available only with compatible OpenImageIO 3.2+ bindings; see
         :ref:`python-oiio-availability`.
@@ -417,7 +440,8 @@ void util_bindings( nanobind::module_ &m )
         folder.
         )""" );
     settings.def_rw( "headroom", &ImageConverter::Settings::headroom, R"""(
-        Highlight headroom factor.
+        Linear highlight headroom factor (default 6.0). Pixel scaling uses
+        ``headroom * scale``.
         )""" );
     settings.def_rw(
         "custom_camera_make",
@@ -511,9 +535,11 @@ void util_bindings( nanobind::module_ &m )
         "compression",
         &ImageConverter::Settings::compression,
         R"""(
-        "Output file compression type. Supported options: none, rle, "
-            "zip, zips, piz, pxr24, b44, b44a, dwaa, dwab, htj2k256, htj2k32. "
-            "(default: none)"
+        Output file compression type.
+
+        Supported options include none, rle, zip, zips, piz, pxr24, b44, b44a,
+        dwaa, dwab, htj2k256, htj2k32.
+        An empty string (the default) writes uncompressed output, as does ``none``.
         )""" );
     settings.def_rw( "output_dir", &ImageConverter::Settings::output_dir, R"""(
         The directory to write the output files to.
@@ -531,6 +557,15 @@ void util_bindings( nanobind::module_ &m )
         "disable_exiftool", &ImageConverter::Settings::disable_exiftool, R"""(
         Disable calling exiftool to fetch missing metadata.
         )""" );
+    settings.def_rw(
+        "keep_diagnostic_attributes",
+        &ImageConverter::Settings::keep_diagnostic_attributes,
+        R"""(
+        Keep the diagnostic attributes in the output EXR file.
+
+        The attributes contain information about the transforms applied to the
+        image and start with the ``rta`` prefix.
+        )""" );
     settings.def_rw( "verbosity", &ImageConverter::Settings::verbosity, R"""(
         Verbosity level.
         )""" );
@@ -539,7 +574,9 @@ void util_bindings( nanobind::module_ &m )
         "lens_correction_types",
         &ImageConverter::Settings::lens_correction_types,
         R"""(
-        The selected lens correction types.
+        The requested lens correction types.
+        No correction is requested by default. Combine LensCorrectionType
+        values to enable it.
         )""" );
     settings.def_rw(
         "require_lens_correction",
@@ -559,19 +596,19 @@ void util_bindings( nanobind::module_ &m )
         )""" );
     settings.def_rw(
         "custom_aperture", &ImageConverter::Settings::custom_aperture, R"""(
-        Aperture (f-number) to be user for lens correction.
+        Aperture (f-number) to be used for lens correction.
         )""" );
     settings.def_rw(
         "custom_focal_length",
         &ImageConverter::Settings::custom_focal_length,
         R"""(
-        Focal length to be user for lens correction.
+        Focal length to be used for lens correction.
         )""" );
     settings.def_rw(
         "custom_focus_distance",
         &ImageConverter::Settings::custom_focus_distance,
         R"""(
-        Focus distance to be user for lens correction.
+        Focus distance to be used for lens correction.
         )""" );
 
     settings.def_prop_rw(
@@ -664,8 +701,10 @@ void util_bindings( nanobind::module_ &m )
             }
         },
         R"""(
-        Custom camera RGB to XYZ matrix to be used when
+        Custom camera RGB to ACES AP0 matrix to be used when
         ``matrix_method`` == ``MatrixMethod::Custom``.
+        Applied directly; it must include the complete colour-space transform
+        to ACES AP0. No additional XYZ to ACES conversion is composed.
         )""" );
 
     settings.def_prop_rw(
@@ -778,8 +817,9 @@ void util_bindings( nanobind::module_ &m )
             Use the Adobe colour matrix for the camera supplied in LibRaw.
             )""" )
         .value( "Custom", ImageConverter::Settings::MatrixMethod::Custom, R"""(
-            Specify a custom matrix in `colourMatrix`. This mode is useful if
-            the matrix is calculated by an external tool.
+            Specify a full camera RGB to ACES AP0 matrix in ``custom_matrix``.
+            The matrix is applied directly, without an additional XYZ to
+            ACES conversion. It can be calculated by an external tool.
             )""" )
         .export_values();
 

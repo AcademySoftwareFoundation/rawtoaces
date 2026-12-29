@@ -89,7 +89,7 @@ add_executable (
 	test_utils.cpp
     test_data_helpers.cpp
     test_data_helpers.h
-    ../src/misc/pragma.h
+    ../src/cpp/misc/pragma.h
 )
 
 target_link_libraries(
@@ -129,7 +129,7 @@ add_executable (
 	test_utils.cpp
     test_data_helpers.cpp
     test_data_helpers.h
-    ../src/misc/pragma.h
+    ../src/cpp/misc/pragma.h
 )
 
 target_link_libraries(
@@ -190,6 +190,8 @@ add_test ( NAME Test_Logic COMMAND Test_Logic )
 add_executable (
 	Test_Misc
 	testMisc.cpp
+    ../../src/cpp/misc/helpers.cpp
+    ../../src/cpp/misc/helpers.h
 )
 
 target_link_libraries(
@@ -210,6 +212,8 @@ add_executable (
 	test_utils.cpp
     test_data_helpers.cpp
     test_data_helpers.h
+    ../../src/cpp/misc/helpers.cpp
+    ../../src/cpp/misc/helpers.h
 )
 
 target_link_libraries(
@@ -361,9 +365,9 @@ if(RTA_BUILD_PYTHON_BINDINGS)
         # Set environment for Python test to find the compiled module
         # Handle both single-config (Linux/macOS) and multi-config (Windows) generators
         if(WIN32)
-            set( TEST_PYTHONPATH "${CMAKE_BINARY_DIR}/src/bindings/Release;${CMAKE_BINARY_DIR}/src/bindings;$ENV{PYTHONPATH}" )
+            set( TEST_PYTHONPATH "${CMAKE_BINARY_DIR}/src/cpp/bindings/Release;${CMAKE_BINARY_DIR}/src/cpp/bindings;$ENV{PYTHONPATH}" )
         else()
-            set( TEST_PYTHONPATH "${CMAKE_BINARY_DIR}/src/bindings;$ENV{PYTHONPATH}" )
+            set( TEST_PYTHONPATH "${CMAKE_BINARY_DIR}/src/cpp/bindings;$ENV{PYTHONPATH}" )
         endif()
 
         set_tests_properties(Test_Python_CoreBindings PROPERTIES
@@ -379,9 +383,5 @@ endif()
 ################################################################################
 # Coverage report generation
 if( ENABLE_COVERAGE AND COVERAGE_SUPPORTED )
-    # Include config_tests subdirectories
-    add_subdirectory(config_tests/core)
-    add_subdirectory(config_tests/util)
-
     generate_coverage_report()
 endif()

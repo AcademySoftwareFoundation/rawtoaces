@@ -117,6 +117,11 @@ public:
     /// data files
     SpectralSolver( const std::vector<std::string> &search_directories = {} );
 
+    /// Get the database search path the solver was created with.
+    ///
+    /// @return a collection of directories
+    const std::vector<std::string> &get_search_directories() const;
+
     /// A helper method collecting spectral data files of a given type from the
     /// database. This function searches through the configured search
     /// directories to find all spectral data files matching the specified type

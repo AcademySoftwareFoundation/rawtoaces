@@ -23,6 +23,23 @@ void testIllum_cctToxy()
     OIIO_CHECK_EQUAL_THRESH( xy[1], 0.3586032641691, 1e-9 );
 }
 
+void testIllum_cctToxy_range_limits()
+{
+    // The lowest supported temperature, both as is and as the nominal D40.
+    std::vector<double> xy = rta::core::CCT_to_xy( 4000 );
+    OIIO_CHECK_EQUAL_THRESH( xy[0], 0.38234375, 1e-6 );
+    OIIO_CHECK_EQUAL_THRESH( xy[1], 0.38376637, 1e-6 );
+
+    // The curve must not have a jump at either end of the first formula.
+    for ( double cct: { 4002.15, 7003.77 } )
+    {
+        std::vector<double> xy1 = rta::core::CCT_to_xy( cct - 0.1 );
+        std::vector<double> xy2 = rta::core::CCT_to_xy( cct + 0.1 );
+        OIIO_CHECK_EQUAL_THRESH( xy1[0], xy2[0], 1e-4 );
+        OIIO_CHECK_EQUAL_THRESH( xy1[1], xy2[1], 1e-4 );
+    }
+}
+
 void testIllum_readSPD()
 {
     rta::core::SpectralData illuminant;
@@ -137,6 +154,7 @@ void testIllum_calBlackBodySPD()
 int main( int, char ** )
 {
     testIllum_cctToxy();
+    testIllum_cctToxy_range_limits();
     testIllum_readSPD();
     testIllum_calDayLightSPD();
     testIllum_calBlackBodySPD();

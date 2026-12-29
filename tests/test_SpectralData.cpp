@@ -611,6 +611,110 @@ void testSpectralData_LoadInconsistentWavelengthStep()
     OIIO_CHECK_EQUAL( error_message, expected_error );
 }
 
+/// Writes spectral data into a file. Each set maps to the wavelengths, as
+/// spelled in the file, and the values of its only channel.
+static void write_spectral_data(
+    const TestFile &file,
+    const std::map<std::string, std::vector<std::pair<std::string, double>>>
+        &sets )
+{
+    nlohmann::json json;
+    json["header"]["schema_version"] = "1.0.0";
+    for ( const auto &[name, samples]: sets )
+    {
+        json["spectral_data"]["index"][name] = { "power" };
+        for ( const auto &[wavelength, value]: samples )
+            json["spectral_data"]["data"][name][wavelength] = { value };
+    }
+    file.write( json.dump() );
+}
+
+/// Each data set of a file has its own range and step.
+void testSpectralData_LoadMultipleSets()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    TestDirectory test_dir;
+    TestFile      file( test_dir.path(), "multiple_sets.json" );
+    write_spectral_data(
+        file,
+        { { "main", { { "400", 1 }, { "405", 2 }, { "410", 3 } } },
+          { "other", { { "500", 4 }, { "510", 5 } } } } );
+
+    rta::core::SpectralData data;
+    std::string             error_message;
+    OIIO_CHECK_ASSERT( data.load( file.path(), false, &error_message ) );
+    OIIO_CHECK_EQUAL( error_message, "" );
+
+    const auto &main_spectrum = data.get( "main", "power" );
+    OIIO_CHECK_ASSERT(
+        ( main_spectrum.shape ==
+          rta::core::Spectrum::Shape{ 400.0f, 410.0f, 5.0f } ) );
+    OIIO_CHECK_ASSERT(
+        ( main_spectrum.values == std::vector<double>{ 1, 2, 3 } ) );
+
+    const auto &other_spectrum = data.get( "other", "power" );
+    OIIO_CHECK_ASSERT(
+        ( other_spectrum.shape ==
+          rta::core::Spectrum::Shape{ 500.0f, 510.0f, 10.0f } ) );
+    OIIO_CHECK_ASSERT(
+        ( other_spectrum.values == std::vector<double>{ 4, 5 } ) );
+}
+
+/// Wavelengths must be ordered as numbers, not as strings.
+void testSpectralData_LoadInfraredWavelengths()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    TestDirectory test_dir;
+    TestFile      file( test_dir.path(), "infrared.json" );
+
+    std::vector<std::pair<std::string, double>> samples;
+    for ( int wavelength = 380; wavelength <= 1100; wavelength += 5 )
+        samples.emplace_back( std::to_string( wavelength ), wavelength );
+    write_spectral_data( file, { { "main", samples } } );
+
+    rta::core::SpectralData data;
+    std::string             error_message;
+    OIIO_CHECK_ASSERT( data.load( file.path(), false, &error_message ) );
+    OIIO_CHECK_EQUAL( error_message, "" );
+
+    const auto &spectrum = data["power"];
+    OIIO_CHECK_ASSERT(
+        ( spectrum.shape ==
+          rta::core::Spectrum::Shape{ 380.0f, 1100.0f, 5.0f } ) );
+    OIIO_CHECK_EQUAL( spectrum.values.size(), 145 );
+    OIIO_CHECK_EQUAL( spectrum.values.front(), 380.0 );
+    OIIO_CHECK_EQUAL( spectrum.values.back(), 1100.0 );
+}
+
+/// Steps like 0.1 can not be represented exactly, but are still regular.
+void testSpectralData_LoadFractionalStep()
+{
+    std::cout << std::endl << __FUNCTION__ << std::endl;
+
+    TestDirectory test_dir;
+    TestFile      file( test_dir.path(), "fractional.json" );
+
+    std::vector<std::pair<std::string, double>> samples;
+    for ( int i = 3800; i <= 7800; i++ )
+        samples.emplace_back(
+            std::to_string( i / 10 ) + "." + std::to_string( i % 10 ),
+            i / 10.0 );
+    write_spectral_data( file, { { "main", samples } } );
+
+    rta::core::SpectralData data;
+    std::string             error_message;
+    OIIO_CHECK_ASSERT( data.load( file.path(), true, &error_message ) );
+    OIIO_CHECK_EQUAL( error_message, "" );
+
+    // The values are equal to the wavelength, and must be after resampling.
+    const auto &spectrum = data["power"];
+    OIIO_CHECK_EQUAL( spectrum.values.size(), 81 );
+    for ( size_t i = 0; i < spectrum.values.size(); i++ )
+        OIIO_CHECK_EQUAL_THRESH( spectrum.values[i], 380.0 + i * 5.0, 1e-3 );
+}
+
 void testSpectralData_LoadInvalidJson()
 {
     std::cout << std::endl << __FUNCTION__ << std::endl;
@@ -698,6 +802,9 @@ int main( int, char ** )
     testSpectralData_Max();
     testSpectralData_LoadFileNotFound();
     testSpectralData_LoadInconsistentWavelengthStep();
+    testSpectralData_LoadMultipleSets();
+    testSpectralData_LoadInfraredWavelengths();
+    testSpectralData_LoadFractionalStep();
     testSpectralData_LoadInvalidJson();
     testSpectralData_LoadJsonTypeError();
     testSpectralData_GetUnknownSetThrows();

@@ -486,8 +486,8 @@ void util_bindings( nanobind::module_ &m )
         )""" );
     settings.def_rw( "flip", &ImageConverter::Settings::flip, R"""(
         If not -1, override the orientation specified in the metadata.
-        1..8 correspond to EXIF orientation codes
-        (0 = none, 3 = 180 deg, 6 = 90 deg CCW, 8 = 90 deg CW.)
+        Uses the LibRaw codes, which are different from EXIF:
+        0 = none, 3 = 180 deg, 5 = 90 deg CCW, 6 = 90 deg CW.
         )""" );
     settings.def_rw(
         "denoise_threshold", &ImageConverter::Settings::denoise_threshold, R"""(

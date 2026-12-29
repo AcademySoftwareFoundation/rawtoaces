@@ -155,10 +155,13 @@ endif ()
 ##   Install RAWTOACES.pc
 
 if ( PKG_CONFIG_FOUND )
+  # Only needed when linking to the static libraries.
+  set ( RTA_PC_PRIVATE_LIBS "" )
   if ( RTA_ENABLE_CERES )
-    set ( RTA_PC_CERES_LIB "-lCeres" )
-  else ()
-    set ( RTA_PC_CERES_LIB "" )
+    string ( APPEND RTA_PC_PRIVATE_LIBS " -lceres" )
+  endif ()
+  if ( RTA_ENABLE_LENSFUN )
+    string ( APPEND RTA_PC_PRIVATE_LIBS " -llensfun" )
   endif ()
 
   configure_file(config/RAWTOACES.pc.in "${PROJECT_BINARY_DIR}/RAWTOACES.pc" @ONLY)

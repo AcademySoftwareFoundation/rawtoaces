@@ -4,7 +4,9 @@
 #include <rawtoaces/spectral_data.h>
 #include "../misc/helpers.h"
 
+#include <algorithm>
 #include <assert.h>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -202,8 +204,6 @@ bool SpectralData::load(
     bandwidth_corrected.erase();
     data.clear();
 
-    core::Spectrum::Shape shape;
-
     try
     {
         std::ifstream i( path );
@@ -250,11 +250,6 @@ bool SpectralData::load(
         parse_string( d, bandwidth_FWHM, "bandwidth_FWHM" );
         parse_string( d, bandwidth_corrected, "bandwidth_corrected" );
 
-        float prev_wavelength = -1;
-
-        std::vector<float>       wavelengths;
-        std::vector<std::string> keys;
-
         nlohmann::json spectral_index = file_data["spectral_data"]["index"];
 
         for ( auto &[set_name, set_channels]: spectral_index.items() )
@@ -273,11 +268,12 @@ bool SpectralData::load(
 
         for ( auto &[set_name, set_values]: spectral_data.items() )
         {
-            auto  &set_entry = data[set_name];
-            size_t count     = set_entry.size();
+            auto &set_entry = data[set_name];
 
-            for ( auto &[bin_wavelength, bin_values]:
-                  spectral_data[set_name].items() )
+            // The JSON keys are sorted as strings, which puts "1000" before
+            // "380". Collect the samples and sort them by the wavelength.
+            std::vector<std::pair<float, const nlohmann::json *>> samples;
+            for ( const auto &[bin_wavelength, bin_values]: set_values.items() )
             {
                 float this_wavelength = 0.0f;
                 if ( !rta::helpers::parse_float(
@@ -290,52 +286,62 @@ bool SpectralData::load(
                     }
                     return false;
                 }
+                samples.emplace_back( this_wavelength, &bin_values );
+            }
+            std::sort(
+                samples.begin(),
+                samples.end(),
+                []( const auto &a, const auto &b ) {
+                    return a.first < b.first;
+                } );
 
-                if ( prev_wavelength != -1 )
+            // Each data set can have its own range and step.
+            core::Spectrum::Shape shape;
+            if ( !samples.empty() )
+            {
+                shape.first = samples.front().first;
+                shape.last  = samples.back().first;
+            }
+
+            if ( samples.size() > 1 )
+            {
+                // Fractional wavelengths like 380.1 are not exact in binary
+                // floating point, so the steps are never exactly the same.
+                constexpr float tolerance  = 1e-3f;
+                const float     first_step = samples[1].first - shape.first;
+                for ( size_t i = 1; i < samples.size(); i++ )
                 {
-                    float new_step = this_wavelength - prev_wavelength;
-
-                    if ( shape.step != 0 && new_step != shape.step )
+                    float step = samples[i].first - samples[i - 1].first;
+                    if ( step <= 0.0f ||
+                         std::abs( step - first_step ) > tolerance )
                     {
                         if ( error_message != nullptr )
                         {
                             std::stringstream stream;
                             stream << "Inconsistent wavelength "
                                    << "step detected in " << path
-                                   << ". Expected: " << shape.step
-                                   << ", got: " << new_step << ".";
+                                   << ". Expected: " << first_step
+                                   << ", got: " << step << ".";
                             *error_message = stream.str();
                         }
                         return false;
                     }
-
-                    shape.step = new_step;
-                }
-                else
-                {
-                    shape.first = this_wavelength;
                 }
 
-                prev_wavelength = this_wavelength;
-
-                for ( size_t j = 0; j < count; j++ )
-                {
-                    set_entry[j].second.values.push_back( bin_values[j] );
-                }
+                // More accurate than the difference between two samples.
+                shape.step = ( shape.last - shape.first ) /
+                             static_cast<float>( samples.size() - 1 );
             }
-        }
 
-        shape.last = prev_wavelength;
-
-        for ( auto &[k, v]: data )
-        {
-            for ( auto &vv: v )
+            for ( size_t i = 0; i < set_entry.size(); i++ )
             {
-                vv.second.shape = shape;
-                if ( reshape )
-                {
-                    vv.second.reshape();
-                }
+                Spectrum &spectrum = set_entry[i].second;
+                for ( const auto &[wavelength, values]: samples )
+                    spectrum.values.push_back( values->at( i ) );
+
+                spectrum.shape = shape;
+                if ( reshape && !samples.empty() )
+                    spectrum.reshape();
             }
         }
     }

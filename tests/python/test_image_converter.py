@@ -124,7 +124,6 @@ class TestImageConverter:
                 "process_buffer",
                 "load_image",
                 "save_image",
-                "process_buffer"
             ]
 
             for method_name in oiio_methods:

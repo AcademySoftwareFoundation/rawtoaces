@@ -318,6 +318,7 @@ void util_bindings( nanobind::module_ &m )
         A convenience single-call method to process an image buffer.
         Equivalent to calling ``apply_lens_correction``, ``apply_matrix``,
         ``apply_scale``, and ``apply_crop`` in sequence.
+        If optional lens correction fails, warn and process the original source.
 
         Available only with compatible OpenImageIO 3.2+ bindings; see
         :ref:`python-oiio-availability`.
@@ -329,16 +330,6 @@ void util_bindings( nanobind::module_ &m )
         :type src: OpenImageIO.ImageBuf
         
         :return: ``True`` if processed successfully.
-        )""" );
-    image_converter.def(
-        "process_buffer",
-        &ImageConverter::process_buffer,
-        "dst"_a,
-        "src"_a,
-        R"""(
-        Process a configured image buffer: lens correction, matrix, scale, crop.
-        If optional lens correction fails, warn and process the original source.
-        dst and src may be the same buffer.
         )""" );
     image_converter.def(
         "load_image",

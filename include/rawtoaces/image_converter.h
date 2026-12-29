@@ -512,6 +512,7 @@ public:
     /// A convenience single-call method to process an image buffer.
     /// Equivalent to calling `apply_lens_correction`, `apply_matrix`,
     /// `apply_scale`, and `apply_crop` in sequence.
+    /// If optional lens correction fails, warn and process the original source.
     /// @param dst
     ///     Destination image buffer.
     /// @param src
@@ -529,11 +530,6 @@ public:
     /// @return
     ///    `true` if processed successfully.
     bool process_image( const std::string &input_filename );
-
-    /// Process a configured image buffer: lens correction, matrix, scale, crop.
-    /// If optional lens correction fails, warn and process the original source.
-    /// dst and src may refer to the same buffer.
-    bool process_buffer( OIIO::ImageBuf &dst, const OIIO::ImageBuf &src );
 
     /// Get the solved white balance multipliers of the currently processed
     /// image. The multipliers become available after calling either of the

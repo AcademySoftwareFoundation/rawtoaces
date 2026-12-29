@@ -104,7 +104,12 @@ bool configure_spectral_solver(
 /// The same camera can have different spectral data in different databases.
 static std::string database_path( const core::SpectralSolver &solver )
 {
-    return OIIO::Strutil::join( solver.get_search_directories(), ";" );
+    // Length prefixes distinguish a single path containing a separator
+    // from multiple search directories.
+    std::string key;
+    for ( const auto &path: solver.get_search_directories() )
+        key += std::to_string( path.size() ) + ":" + path;
+    return key;
 }
 
 std::shared_ptr<const cache::IlluminantAndWBData>

@@ -257,7 +257,8 @@ void test_fetch_uses_the_requested_database()
     auto &test_dir1 = fixture1.with_camera( "DbBrand", "DbModel" ).build();
     auto &test_dir2 = fixture2.with_camera( "DbBrand", "DbModel" ).build();
 
-    rta::core::SpectralSolver solver1( { test_dir1.get_database_path() } );
+    const auto               &first = test_dir1.get_database_path();
+    rta::core::SpectralSolver solver1( { first, "extra" } );
     rta::core::SpectralSolver solver2( { test_dir2.get_database_path() } );
 
     std::string camera_path = solver2.collect_data_files( "camera" ).at( 0 );
@@ -294,6 +295,18 @@ void test_fetch_uses_the_requested_database()
             error_message ) );
     };
     fetch( solver1, multipliers1, matrix1 );
+    // A single path containing a semicolon is distinct from two paths.
+    rta::core::SpectralSolver missing( { first + ";extra" } );
+    std::vector<double>       unused;
+    OIIO_CHECK_ASSERT( !rta::util::fetch_multipliers_from_illuminant(
+        "DbBrand",
+        "DbModel",
+        "d55",
+        missing,
+        0,
+        false,
+        unused,
+        error_message ) );
     fetch( solver2, multipliers2, matrix2 );
 
     OIIO_CHECK_EQUAL_THRESH( multipliers2[0], multipliers1[0] / 2.0, 1e-5 );

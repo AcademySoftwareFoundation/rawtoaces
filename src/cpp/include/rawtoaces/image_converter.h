@@ -316,9 +316,8 @@ public:
         /// Disable calling exiftool to fetch missing metadata.
         bool disable_exiftool = false;
 
-        /// Keep the diagnostic attributes in the output exr file.
-        /// The attributes contain the information about the transforms being
-        /// applied to the image and start with the prefix ``"rta"``.
+        /// Keep diagnostic attributes in the output EXR file.
+        /// Their names start with `rta:` and identify the transforms applied.
         bool keep_diagnostic_attributes = false;
 
         /// Verbosity level.
@@ -412,7 +411,9 @@ public:
         OIIO::ImageBuf             &buffer,
         OIIO::TypeDesc              data_type = OIIO::TypeDesc::FLOAT );
 
-    /// Apply the lens correction to the image buffer.
+    /// Apply the requested lens corrections atomically. On failure neither
+    /// buffer is modified. This method reports failure even when correction is
+    /// optional; process_buffer and process_image handle the optional fallback.
     /// @param dst
     ///     Destination image buffer.
     /// @param src
@@ -533,6 +534,7 @@ public:
     /// A convenience single-call method to process an image buffer.
     /// Equivalent to calling `apply_lens_correction`, `apply_matrix`,
     /// `apply_scale`, and `apply_crop` in sequence.
+    /// If optional lens correction fails, warn and process the original source.
     /// @param dst
     ///     Destination image buffer.
     /// @param src

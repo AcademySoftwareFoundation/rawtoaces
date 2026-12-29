@@ -846,7 +846,9 @@ class ImageConverter:
 
     def apply_lens_correction(self, dst: OpenImageIO.ImageBuf, src: OpenImageIO.ImageBuf) -> bool:
         """
-        Apply the lens correction to the image buffer.
+        Apply requested lens corrections atomically. On failure both buffers
+        are unchanged and this method returns False, even if correction is optional.
+        process_buffer and process_image handle optional fallback.
 
         Available only with compatible OpenImageIO 3.2+ bindings; see
         :ref:`python-oiio-availability`.
@@ -914,6 +916,7 @@ class ImageConverter:
         A convenience single-call method to process an image buffer.
         Equivalent to calling ``apply_lens_correction``, ``apply_matrix``,
         ``apply_scale``, and ``apply_crop`` in sequence.
+        If optional lens correction fails, warn and process the original source.
 
         Available only with compatible OpenImageIO 3.2+ bindings; see
         :ref:`python-oiio-availability`.

@@ -33,6 +33,32 @@ project. If the Lensfun library cannot automatically locate the Lensfun
 database, you may need to specify the path using the RAWTOACES_LENSFUNDB_PATH
 environment variable.
 
+Correction behavior
+-------------------
+
+Only vignetting requires the aperture. Lens manufacturer and focus distance
+are optional. An unknown focus distance uses Lensfun's 1000-metre default.
+
+Corrections run in order: vignetting, chromatic aberration, then geometric
+distortion. The result is committed only when every requested stage succeeds.
+If any stage fails, optional correction emits a warning and conversion proceeds
+with the original pixels. ``--require-lens-correction`` or
+``settings.require_lens_correction = true`` makes that failure stop conversion.
+The same behavior applies when Lensfun support is absent from the build.
+
+For buffer workflows, configure the converter, then call
+``converter.process_buffer(dst, src)`` to apply lens correction, the colour
+matrix, scale, and crop. Source and destination may be the same buffer. Calling
+``apply_lens_correction`` directly always reports a correction failure as
+``false`` and leaves both buffers unchanged; that lower-level call does not
+perform the optional fallback.
+
+Correction preserves the source's metadata and image windows. Chromatic
+aberration expects RGB in the first three channels and leaves other channels
+unchanged. Vignetting adjusts colour channels while preserving alpha and depth.
+Geometric distortion remaps every channel together. Lens correction requires a
+non-empty, flat 2D image with positive full-window dimensions.
+
 Basic usage:
 ------------
 

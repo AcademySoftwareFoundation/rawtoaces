@@ -2164,7 +2164,10 @@ void test_auto_detect_illuminant_round_trip()
         has_small_red |= multipliers[0] < multipliers[1];
 
         // Find the illuminant from the multipliers.
-        multipliers.push_back( multipliers[1] );
+        // Split green into two readings with the same mean. Both must
+        // contribute to the green used to normalise the comparison.
+        multipliers.push_back( multipliers[1] * 1.5 );
+        multipliers[1] *= 0.5;
         settings.illuminant.clear();
         OIIO_CHECK_ASSERT( prepare_transform_spectral(
             image_spec,

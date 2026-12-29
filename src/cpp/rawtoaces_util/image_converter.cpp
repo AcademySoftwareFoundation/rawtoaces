@@ -454,8 +454,7 @@ bool prepare_transform_spectral(
 
         if ( WB_multipliers.size() == 4 )
         {
-            for ( int i = 0; i < 3; i++ )
-                tmp_wb_multipliers[i] = WB_multipliers[i];
+            tmp_wb_multipliers = WB_multipliers;
         }
         else
         {

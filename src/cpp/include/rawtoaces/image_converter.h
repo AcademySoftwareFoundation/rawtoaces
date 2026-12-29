@@ -316,9 +316,8 @@ public:
         /// Disable calling exiftool to fetch missing metadata.
         bool disable_exiftool = false;
 
-        /// Keep the diagnostic attributes in the output exr file.
-        /// The attributes contain the information about the transforms being
-        /// applied to the image and start with the prefix ``"rta"``.
+        /// Keep diagnostic attributes in the output EXR file.
+        /// Their names start with `rta:` and identify the transforms applied.
         bool keep_diagnostic_attributes = false;
 
         /// Verbosity level.

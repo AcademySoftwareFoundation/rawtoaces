@@ -4,6 +4,7 @@
 #include "lens_correction.h"
 #include "lens_correction_cache.h"
 
+#include <OpenImageIO/half.h>
 #include <OpenImageIO/imagebufalgo.h>
 #include <OpenImageIO/imagebufalgo_util.h>
 #include <lensfun/lensfun.h>
@@ -439,6 +440,27 @@ OIIO::ImageSpec init_lens_map_spec(
     return spec;
 }
 
+// ImageBuf iterators must use the actual pixel storage type.
+template <typename T>
+static bool
+multiply_gain( OIIO::ImageBuf &corrected, const OIIO::ImageBuf &vignette_map )
+{
+    const auto &source_spec = corrected.spec();
+    // A single gain channel works with every supported OIIO version. Alpha and
+    // depth describe coverage/geometry and must not receive an exposure gain.
+    OIIO::ImageBufAlgo::parallel_image(
+        corrected.roi(), 0, [&]( OIIO::ROI roi ) {
+            OIIO::ImageBuf::Iterator<T, double>  pixel( corrected, roi );
+            OIIO::ImageBuf::ConstIterator<float> gain( vignette_map, roi );
+            for ( ; !pixel.done(); ++pixel, ++gain )
+                for ( int c = roi.chbegin; c < roi.chend; ++c )
+                    if ( c != source_spec.alpha_channel &&
+                         c != source_spec.z_channel )
+                        pixel[c] = pixel[c] * gain[0];
+        } );
+    return true;
+}
+
 bool apply_vignette_map(
     OIIO::ImageBuf        &dst_buffer,
     const OIIO::ImageBuf  &src_buffer,
@@ -466,20 +488,20 @@ bool apply_vignette_map(
         error_message = "Failed to copy the source for vignetting correction.";
         return false;
     }
-    const auto &source_spec  = src_buffer.spec();
-    const auto &vignette_map = *result;
-    // A single gain channel works with every supported OIIO version. Alpha and
-    // depth describe coverage/geometry and must not receive an exposure gain.
-    OIIO::ImageBufAlgo::parallel_image(
-        corrected.roi(), 0, [&]( OIIO::ROI roi ) {
-            OIIO::ImageBuf::Iterator<float>      pixel( corrected, roi );
-            OIIO::ImageBuf::ConstIterator<float> gain( vignette_map, roi );
-            for ( ; !pixel.done(); ++pixel, ++gain )
-                for ( int c = roi.chbegin; c < roi.chend; ++c )
-                    if ( c != source_spec.alpha_channel &&
-                         c != source_spec.z_channel )
-                        pixel[c] = pixel[c] * gain[0];
-        } );
+    using OIIO::TypeDesc;
+    bool success;
+    OIIO_DISPATCH_TYPES(
+        success,
+        "vignetting",
+        multiply_gain,
+        corrected.spec().format,
+        corrected,
+        *result );
+    if ( !success )
+    {
+        error_message = corrected.geterror();
+        return false;
+    }
     dst_buffer = std::move( corrected );
     return true;
 }

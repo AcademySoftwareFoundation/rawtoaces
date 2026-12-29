@@ -794,6 +794,14 @@ void test_vignetting_preserves_alpha_and_depth()
         OIIO_CHECK_EQUAL( p[4], float( p.x() + 2 * p.y() ) );
     }
     OIIO_CHECK_GT( OIIO::ImageBufAlgo::compare( dst, src, 0, 0 ).maxerror, 0 );
+    // A double buffer must receive the same gain as the float buffer.
+    OIIO::ImageBuf wide, corrected;
+    OIIO_CHECK_ASSERT( wide.copy( src, OIIO::TypeDesc::DOUBLE ) );
+    OIIO_CHECK_ASSERT( converter.apply_lens_correction( corrected, wide ) );
+    OIIO_CHECK_EQUAL( corrected.spec().format, OIIO::TypeDesc::DOUBLE );
+    OIIO_CHECK_LT(
+        OIIO::ImageBufAlgo::compare( corrected, dst, 0, 0 ).maxerror, 1e-6 );
+
     auto gray = metadata_image( 1 );
     OIIO_CHECK_ASSERT( converter.apply_lens_correction( dst, gray ) );
     OIIO_CHECK_EQUAL( dst.nchannels(), 1 );
